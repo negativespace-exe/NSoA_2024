@@ -6,50 +6,54 @@ editor: visual
 
 # Data Preparation and Cleaning
 
-## This quarto file performs the following actions:
+## This portion of the file performs the following actions:
 
 **Imports files:**
 
-- Imports full data set("artists_complete.csv") and stores it as artists_raw
-- Imports data dictionary("artists_data_dictionary.csv) and stores it as artists_dictionary
+-   Imports full data set("artists_complete.csv") and stores it as artists_raw
+-   Imports data dictionary("artists_data_dictionary.csv) and stores it as artists_dictionary
 
 **Checks for missing values**
 
 **Cleans artists_raw**
 
-- Creates artists_clean (copy of artists_raw)
-- Replaces special codes 77(don't know) and 98(no response) with NA
+-   Creates artists_clean (copy of artists_raw)
+-   Replaces special codes 77(don't know) and 98(no response) with NA
 
 **Converts some variables to ordered categorical variables**
 
-- INCOME (household income)
-- EDUC_R (highest education attained)
+-   INCOME (household income)
+-   EDUC_R (highest education attained)
 
 **Creates searchable variable catalog**
 
-- by keyword
-- by question number
+-   by keyword
+-   by question number
 
 **Creates 5 smaller data frames, retaining full data set artists_cleaned**
 
-- artists_q1 (artistic disciplines respondents practice)
-- artists_q2 (how respondents participate in these disciplines, including hobbyist, teachers, etc.)
-- artists_q3 (additional information about respondents' artistic disciplines)
-- artists_q58 (unpaid, volunteer and cultural activities across discipline)
-- artists_q68 (employment benefits and which jobs provide them)
-- artists_core (everything else)
+-   artists_q1 (artistic disciplines respondents practice)
+-   artists_q2 (how respondents participate in these disciplines, including hobbyist, teachers, etc.)
+-   artists_q3 (additional information about respondents' artistic disciplines)
+-   artists_q58 (unpaid, volunteer and cultural activities across discipline)
+-   artists_q68 (employment benefits and which jobs provide them)
+-   artists_core (everything else)
+
+**Creates smaller version of artists_q1 with one column for each of the 6 major art disciplines**
+
+- q1_small
 
 ## How to search data dictionary:
 
 For example, to find all variables related to "income", use:
 
-- artists_dictionary %\>% filter(str_detect(description, regex("income", ignore_case=TRUE)))
+-   artists_dictionary %\>% filter(str_detect(description, regex("income", ignore_case=TRUE)))
 
 ## How to use searchable variable catalog
 
 For example to find "employment", use:
 
-- find_vars("employment")
+-   find_vars("employment")
 
 ## Importing libraries and data
 
@@ -112,6 +116,7 @@ special_codes <- artists_clean %>%
 
 ```{r}
 missing_vars <- special_codes %>%
+  filter(str_detect(value_labels, "77 = Don't know|98 = No response")) %>% 
   pull(variable)
 
 #replacing special codes with NA
@@ -228,7 +233,235 @@ artists_core <- artists_core %>%
 ```
 
 ```{r}
-#checking
-dim(artists_q68)
-dim(artists_core)
+#creating condensed version of artists_q1, reducing to major art category columns with value as number of sub-categories participated in
+q1_small <- artists_q1 %>% 
+  #creating new columns and getting rid of all the others except ID
+  transmute(ID, 
+            performing_arts = rowSums(pick(Q1A_1:Q1A_6)),
+            visual_arts = rowSums(pick(Q1B_1:Q1B_8)),
+            literature = rowSums(pick(Q1C_1:Q1C_6)),
+            crafts = rowSums(pick(Q1D_1:Q1D_6)),
+            design = rowSums(pick(Q1E_1:Q1E_6)),
+            other_arts = rowSums(pick(Q1F_1:Q1F_5))
+            )
+
+glimpse(q1_small)
 ```
+
+## Looking at counts by major art field and gender
+
+
+```{r}
+#examining distribution of artist, counting participants by art field
+disc_counts <-  q1_small %>% 
+  pivot_longer(
+    cols=-ID,
+    names_to = "art_field",
+    values_to = "num_disciplines"
+  ) %>% 
+  filter(num_disciplines > 0) %>% 
+  count(art_field, sort=TRUE)
+
+disc_counts
+```
+
+```{r}
+#plotting distribution
+disc_counts %>% 
+  #sorting bars by count, highest to lowest
+  ggplot(aes(x = reorder(art_field, n), 
+             y = n, 
+             fill = art_field)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = n), hjust = -0.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Count in by Major Art Field",
+    x = NULL,
+    y = "Number of Respondents") +
+  
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+```{r}
+
+#examining distribution of participants in each art field by gender
+gen_by_art <- artists_core %>% 
+  select(ID, GENDER_R, WEIGHTS) %>% 
+  left_join(q1_small, by = "ID") %>% 
+  filter(GENDER_R %in% c(1, 2)) %>% 
+  mutate(gender = factor(
+    GENDER_R, levels = c(1, 2), labels = c("Men", "Women")
+  ))
+
+gen_by_art %>%
+  count(gender)
+
+#calculating distributions
+gen_art_plot <- gen_by_art %>% 
+  pivot_longer(cols = c(performing_arts, visual_arts, literature, crafts, design, other_arts), 
+               names_to = "art_field", 
+               values_to = "num_disciplines") %>% 
+  group_by(gender, art_field) %>% 
+  #returning proportion of respondents participating in each major art field
+  summarise(count = sum(num_disciplines > 0, na.rm=TRUE),
+            .groups = "drop")
+
+#creating plots
+gen_art_plot %>% 
+  #filtering by men
+  filter(gender == "Men") %>% 
+  #sorting bars by count, highest to lowest
+  ggplot(aes(x = reorder(art_field, count), 
+             y = count, 
+             fill = art_field)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = count),
+            hjust = -0.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Count by Major Art Field, Men",
+    x = NULL,
+    y = "Number of Respondents") +
+  
+  theme_minimal() +
+  theme(legend.position = "none")
+
+gen_art_plot %>% 
+  #filtering by women
+  filter(gender == "Women") %>% 
+  #sorting bars by count, highest to lowest
+  ggplot(aes(x = reorder(art_field, count), 
+             y = count, 
+             fill = art_field)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = count),
+            hjust = -0.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Count by Major Art Field, Women",
+    x = NULL,
+    y = "Number of Respondents") +
+  
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+```{r}
+#examining income distribution by major art field
+
+#left joining artists_core with q1_small to include gender information
+income_by_art <- artists_core %>% 
+  select(ID, INCOME, WEIGHTS, GENDER_R) %>% 
+  left_join(q1_small, by = "ID") %>% 
+  filter(GENDER_R %in% c(1, 2)) %>% 
+  #converting gender to factor
+  mutate(gender = factor(GENDER_R, levels = c(1, 2), labels = c("Men", "Women")))
+
+
+income_plot_data <- income_by_art %>% 
+  #putting six art categories in a single column
+  pivot_longer(cols = -c(ID, INCOME, WEIGHTS, GENDER_R, gender),
+               names_to = "art_field",
+               values_to = "num_disciplines") %>% 
+  #filtering for respondents without missing income
+  filter(num_disciplines > 0, !is.na(INCOME)) %>% 
+  #counting respondents by gender, art field and income
+  count(gender, art_field, INCOME, name = "count") %>% 
+  #making sure combinations with 0 respondents are still represented
+  complete(gender, art_field, INCOME, fill = list(count=0)) %>% 
+  #standardizing within each gender and art field
+  group_by(gender, art_field) %>% 
+  mutate(percent=count/sum(count)*100) %>% 
+  ungroup()
+```
+
+```{r}
+#plotting men
+income_plot_data %>% 
+  filter(gender == "Men") %>% 
+  ggplot(aes(x=INCOME, y=percent, color=art_field, group=art_field)) +
+  geom_line(linewidth=1) +
+  geom_point(size = 2.5) +
+  coord_cartesian(ylim=c(15, 33)) +
+  scale_y_continuous(breaks = seq(15, 33, by =5)) +
+  labs(title="Household Income by Major Art Category, Men",
+       x = "Household Income", 
+       y = "Percent", 
+       color = "Art field") +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+  
+#plotting women
+income_plot_data %>% 
+  filter(gender == "Women") %>% 
+  ggplot(aes(x=INCOME, y=percent, color=art_field, group=art_field)) +
+  geom_line(linewidth=1) +
+  geom_point(size = 2.5) +
+  coord_cartesian(ylim=c(20, 30)) +
+  scale_y_continuous(breaks = seq(20, 30, by =5)) +
+  labs(title="Household Income by Major Art Category, Women",
+       x = "Household Income", 
+       y = "Percent", 
+       color = "Art field") +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+  
+  
+```
+
+Estimating weighted mean household incomes using 
+
+* \$15k to represent the under \$30k bracket, 
+
+* \$45k to represent the \$30-59k bracket, 
+
+* \$80k to represent the \$60-99k bracket, 
+
+* \$125k to represent the \$100k or more bracket
+
+```{r}
+#calculating estimated weighted mean household income
+mean_income_by_art <- income_by_art %>% 
+  #assigning representative values
+  mutate(income_est = case_when(
+    INCOME == "Under $30,000" ~15000, 
+    INCOME == "$30,000-$59,999" ~ 45000,
+    INCOME == "$60,000-$99,999" ~ 80000,
+    INCOME == "$100,000 or more" ~ 125000
+  )) %>% 
+  #reshaping art categories
+  pivot_longer(
+    cols = -c(ID, INCOME, WEIGHTS, GENDER_R, gender, income_est),
+    names_to = "art_field",
+    values_to = "num_disciplines"
+  ) %>% 
+  #filtering for participation and valid income
+  filter(num_disciplines > 0, !is.na(income_est),
+         !is.na(WEIGHTS), WEIGHTS > 0) %>% 
+  #calculating weighted means by gender and art field
+  group_by(art_field, gender) %>% 
+  summarise(mean_income = weighted.mean(income_est, w = WEIGHTS), 
+            count = n(),
+            .groups = "drop")
+
+#creating bar chart
+mean_income_by_art %>% 
+  ggplot(aes(x = art_field, y = mean_income, fill = gender)) +
+  geom_col(position = "dodge", width = 0.7) +
+  scale_y_continuous(labels = scales::label_dollar()) +
+  labs(title = "Estimated Mean Household Income by Art Field and Gender",
+       subtitle = "Survey-weighted estimates based on income brackets",
+       x = NULL,
+       y = "Estimated mean household income",
+       fill = "Gender"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+

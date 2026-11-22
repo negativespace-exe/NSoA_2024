@@ -14,3 +14,201 @@ head(df)
 
 
 ```
+
+**Research Question:**
+
+Does a gender-based economic disparity exist among artists, and to what extent can differences in education, artistic discipline, professional participation, and employment characteristics explain that disparity?
+
+Something to note:
+
+The income variable measures household income, and not individual income, so there may be other factors that are contributing to this variable that we cannot take into account.
+
+Are there any differences in household income between men and women? If there is how are those differences associated with educated and artistic discipline?
+
+```{r}
+library(tidyverse)
+
+# Load cleaned data
+artists_clean <- readRDS("analysis/output/artists_clean.rds")
+artists_core <- readRDS("analysis/output/artists_core.rds")
+q1_small <- readRDS("analysis/output/q1_small.rds")
+artists_dictionary <- readRDS("analysis/output/artists_dictionary.rds")
+```
+
+```{r}
+# Number of observations and variables
+dim(artists_clean)
+
+# Examine variable types
+head(artists_clean)
+
+# Display variable names
+names(artists_clean)
+
+# Summary statistics
+summary(artists_clean)
+```
+
+```{r}
+# How are men and women represented in the dataset
+gender_summary <- artists_core %>%
+  filter(GENDER_R %in% c(1, 2)) %>%
+  mutate(
+    gender = factor(
+      GENDER_R,
+      levels = c(1, 2),
+      labels = c("Men", "Women")
+    )
+  ) %>%
+  count(gender) %>%
+  mutate(
+    percentage = n / sum(n) * 100
+  )
+
+gender_summary
+
+ggplot(gender_summary, aes(x = gender, y = percentage, fill = gender)) +
+  geom_col() +
+  labs(
+    title = "Gender Distribution Among Artists",
+    x = "Gender",
+    y = "Percentage"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+```{r}
+# How does household income differ between men and women? 
+income_summary <- artists_core %>%
+  filter(
+    GENDER_R %in% c(1, 2),
+    !is.na(INCOME)
+  ) %>%
+  mutate(
+    gender = factor(
+      GENDER_R,
+      levels = c(1, 2),
+      labels = c("Men", "Women")
+    )
+  ) %>%
+  count(gender, INCOME) %>%
+  group_by(gender) %>%
+  mutate(
+    percentage = n / sum(n) * 100
+  )
+
+income_summary
+```
+
+From the first glance, I can see that on the low of under \$30,000, the percentage of men is much lower than the percentage of women. Also, the number of women represented in the higher bracket is less than that of men.
+
+Next, is artists discipline associated with income?
+
+```{r}
+gender_by_art <- artists_core %>%
+  filter(GENDER_R %in% c(1, 2)) %>%
+  left_join(q1_small, by = "ID") %>%
+  mutate(
+    gender = factor(
+      GENDER_R,
+      levels = c(1, 2),
+      labels = c("Men", "Women")
+    )
+  ) %>%
+  pivot_longer(
+    cols = c(
+      performing_arts,
+      visual_arts,
+      literature,
+      crafts,
+      design,
+      other_arts
+    ),
+    names_to = "art_field",
+    values_to = "participates"
+  ) %>%
+  filter(participates == 1) %>%
+  count(art_field, gender) %>%
+  group_by(art_field) %>%
+  mutate(percentage = n / sum(n) * 100)
+```
+
+```{r}
+ggplot(gender_by_art,
+       aes(x = art_field, y = percentage, fill = gender)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Gender Distribution Across Artistic Disciplines",
+    x = "Artistic Discipline",
+    y = "Percentage",
+    fill = "Gender"
+  ) +
+  theme_minimal()
+```
+
+Gender representation varies over the disciplines, most are pretty equal but some do have different distribution.
+
+```{r}
+income_by_gender_art <- artists_core %>%
+  filter(GENDER_R %in% c(1, 2)) %>%
+  left_join(q1_small, by = "ID") %>%
+  mutate(
+    gender = factor(
+      GENDER_R,
+      levels = c(1, 2),
+      labels = c("Men", "Women")
+    )
+  ) %>%
+  pivot_longer(
+    cols = c(
+      performing_arts,
+      visual_arts,
+      literature,
+      crafts,
+      design,
+      other_arts
+    ),
+    names_to = "art_field",
+    values_to = "participates"
+  ) %>%
+  filter(
+    participates == 1,
+    !is.na(INCOME)
+  )
+```
+
+```{r}
+income_art_summary <- income_by_gender_art %>%
+  count(art_field, gender, INCOME) %>%
+  group_by(art_field, gender) %>%
+  mutate(
+    percentage = n / sum(n) * 100
+  ) %>%
+  ungroup()
+
+income_art_summary
+```
+
+```{r}
+ggplot(
+  income_art_summary,
+  aes(x = INCOME, y = percentage, fill = gender)
+) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ art_field) +
+  labs(
+    title = "Household Income by Gender and Artistic Discipline",
+    x = "Household Income",
+    y = "Percentage",
+    fill = "Gender"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    ),
+    legend.position = "bottom"
+  )
+```

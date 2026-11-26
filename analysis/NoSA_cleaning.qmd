@@ -462,3 +462,14 @@ mean_income_by_art %>%
   theme_minimal() +
   theme(legend.position = "bottom")
 ```
+
+```{r}
+if (!dir.exists("output")) {
+  dir.create("output")
+}
+
+saveRDS(artists_clean, "output/artists_clean.rds")
+saveRDS(artists_core, "output/artists_core.rds")
+saveRDS(q1_small, "output/q1_small.rds")
+saveRDS(artists_dictionary, "output/artists_dictionary.rds")
+```

@@ -212,3 +212,179 @@ ggplot(
     legend.position = "bottom"
   )
 ```
+
+At this point I have ran a bunch of tests to pretty much display differences of gender, income, and artistic discipline. Next I would like to see if there is any statistical significance in these findings.
+
+I am using chi squared to find significance, which is typically significant if the value is below 0.05
+
+```{r}
+income_tests <- income_by_gender_art %>%
+  group_by(art_field) %>%
+  group_modify(~ {
+    tab <- table(.x$gender, .x$INCOME)
+    
+    test <- chisq.test(tab)
+    
+    tibble(
+      chi_square = as.numeric(test$statistic),
+      df = as.numeric(test$parameter),
+      p_value = test$p.value,
+      min_expected = min(test$expected)
+    )
+  }) %>%
+  ungroup() %>%
+  mutate(
+    adjusted_p = p.adjust(p_value, method = "BH")
+  )
+
+income_tests
+```
+
+From my results I am finding that all are above the 0.05 threshold of statistical significance. Literature is one to note, being the closest at 0.08 and may yield further examination.
+
+I don't believe there is enough evidence to support a conclusion of gender being a contributing factor of income. But I have some ideas for linear regression to try out.
+
+model 1: with a predictor of gender
+
+model 2: with a predictor of gender + education
+
+model 3: with a predictor of gender + education + discipline
+
+```{r}
+# calculate the number and percentage of men and women in each eduation category 
+education_summary <- artists_core %>%
+  filter(
+    GENDER_R %in% c(1, 2),
+    !is.na(EDUC_R)
+  ) %>%
+  mutate(
+    gender = factor(
+      GENDER_R,
+      levels = c(1, 2),
+      labels = c("Men", "Women")
+    )
+  ) %>%
+  count(gender, EDUC_R) %>%
+  group_by(gender) %>%
+  mutate(
+    percentage = n / sum(n) * 100
+  ) %>%
+  ungroup()
+
+education_summary
+
+ggplot(
+  education_summary,
+  aes(x = EDUC_R, y = percentage, fill = gender)
+) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Educational Attainment by Gender",
+    x = "Highest Education Attained",
+    y = "Percentage",
+    fill = "Gender"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(
+      angle = 30,
+      hjust = 1
+    ),
+    legend.position = "bottom"
+  )
+```
+
+Using chi squared to determing if gender and educational attainment are correlated
+
+```{r}
+education_table <- artists_core %>%
+  filter(
+    GENDER_R %in% c(1, 2),
+    !is.na(EDUC_R)
+  ) %>%
+  mutate(
+    gender = factor(
+      GENDER_R,
+      levels = c(1, 2),
+      labels = c("Men", "Women")
+    )
+  ) %>%
+  select(gender, EDUC_R) %>%
+  table()
+
+education_test <- chisq.test(education_table)
+
+education_test
+education_test$expected
+```
+
+There is no evidence to suggest an association between gender and education
+
+investigating household income by education and gender
+
+```{r}
+income_by_education <- artists_core %>%
+  filter(
+    GENDER_R %in% c(1, 2),
+    !is.na(INCOME),
+    !is.na(EDUC_R)
+  ) %>%
+  mutate(
+    gender = factor(
+      GENDER_R,
+      levels = c(1, 2),
+      labels = c("Men", "Women")
+    )
+  ) %>%
+  count(gender, EDUC_R, INCOME) %>%
+  group_by(gender, EDUC_R) %>%
+  mutate(
+    percentage = n / sum(n) * 100
+  ) %>%
+  ungroup()
+
+income_by_education
+```
+
+```{r}
+ggplot(
+  income_by_education,
+  aes(x = INCOME, y = percentage, fill = gender)
+) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ EDUC_R) +
+  labs(
+    title = "Household Income by Education and Gender",
+    x = "Household Income",
+    y = "Percentage",
+    fill = "Gender"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    ),
+    legend.position = "bottom"
+  )
+```
+
+It does look like a relationship may exist between education and income, I will run the same test I did before here.
+
+```{r}
+income_education_table <- artists_core %>%
+  filter(
+    !is.na(INCOME),
+    !is.na(EDUC_R)
+  ) %>%
+  select(EDUC_R, INCOME) %>%
+  table()
+
+income_education_test <- chisq.test(
+  income_education_table
+)
+
+income_education_test
+```
+
+Ah ha! We have statistical significance! Education is statistically significant with income. I feel like thats an easy one, but either way this is something useful. Education will be used in our statistical model

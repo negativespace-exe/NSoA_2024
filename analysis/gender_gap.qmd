@@ -1,0 +1,3417 @@
+---
+title: "NoSA_cleaning"
+format: html
+editor: visual
+---
+
+# Data Preparation and Cleaning
+
+## This portion of the file performs the following actions:
+
+**Imports files:**
+
+- Imports full data set("artists_complete.csv") and stores it as artists_raw
+- Imports data dictionary("artists_data_dictionary.csv) and stores it as artists_dictionary
+
+**Checks for missing values**
+
+**Cleans artists_raw**
+
+- Creates artists_clean (copy of artists_raw)
+- Replaces special codes 77(don't know) and 98(no response) with NA
+
+**Converts some variables to ordered categorical variables**
+
+- INCOME (household income)
+- EDUC_R (highest education attained)
+
+**Creates searchable variable catalog**
+
+- by keyword
+- by question number
+
+**Creates 5 smaller data frames, retaining full data set artists_cleaned**
+
+- artists_q1 (artistic disciplines respondents practice)
+- artists_q2 (how respondents participate in these disciplines, including hobbyist, teachers, etc.)
+- artists_q3 (additional information about respondents' artistic disciplines)
+- artists_q58 (unpaid, volunteer and cultural activities across discipline)
+- artists_q68 (employment benefits and which jobs provide them)
+- artists_core (everything else)
+
+**Creates smaller version of artists_q1 with one column for each of the 6 major art disciplines**
+
+- q1_small
+
+## How to search data dictionary:
+
+For example, to find all variables related to "income", use:
+
+- artists_dictionary %\>% filter(str_detect(description, regex("income", ignore_case=TRUE)))
+
+## How to use searchable variable catalog
+
+For example to find "employment", use:
+
+- find_vars("employment")
+
+## Importing libraries and data
+
+```{r}
+library(tidyverse)
+library(tidymodels)
+```
+
+```{r}
+#import full data set
+artists_raw <- read_csv("artists_survey.csv",
+                        na = c("", " ", "NA"),
+                        #don't display column types
+                        show_col_types=FALSE)
+
+#import data dictionary
+artists_dictionary <- read_csv("artists_data_dictionary.csv")
+```
+
+## Checking for missing values
+
+```{r}
+#checking for missing values
+artists_raw %>%
+  summarise(total_missing = sum(is.na(across(everything()))))
+```
+
+```{r}
+#examining missing values by variable
+artists_raw %>% 
+  #calculating percentage of missing values
+  summarise(across(everything(), ~ mean(is.na(.x)) * 100)) %>% 
+  #creating table showing percentages of missing values in each column
+  pivot_longer(everything(), names_to = "variable", values_to = "percent_missing") %>% 
+  #arranging high to lowest percentages
+  arrange(desc(percent_missing))
+```
+
+## Cleaning artists_raw
+
+```{r}
+#creating copy of artists_raw and organize columns
+artists_clean <- artists_raw %>% 
+  #changing order of columns to move ID, WEIGHTS, VSTRAT, and VPSU to the beginning
+  relocate(ID, WEIGHTS, VSTRAT, VPSU)
+```
+
+```{r}
+#investigating which variables contain codes 77 (don't know) and 98 (no response) as responses and looking at corresponding descriptions:
+special_codes <- artists_clean %>% 
+  #looking for 77 or 98 as a response
+  summarise(across(where(is.numeric), ~ sum(.x %in% c(77, 98), na.rm=TRUE))) %>% 
+  #creating table with results
+  pivot_longer(everything(), names_to = "variable", values_to = "count") %>% 
+  #removing variables without codes 77 and 98
+  filter(count>0) %>% 
+  #matching variable to dictionary alongside count
+  left_join(artists_dictionary, by = "variable")
+```
+
+```{r}
+missing_vars <- special_codes %>%
+  filter(str_detect(value_labels, "77 = Don't know|98 = No response")) %>% 
+  pull(variable)
+
+#replacing special codes with NA
+artists_clean <- artists_clean %>% 
+  mutate(across(all_of(missing_vars), ~ replace(.x, .x %in% c(77, 98), NA_real_)))
+
+#checking
+tibble(dataset = c("Original", "Cleaned"), missing_values = c(sum(is.na(artists_raw)), sum(is.na(artists_clean))))
+```
+
+## Converting categorical variables to ordered categorical variables
+
+```{r}
+#organizing categorical variables, converting INCOME (household income) to ordered cat var
+artists_clean <- artists_clean %>% 
+  mutate(INCOME=factor(INCOME, levels = c(1, 2, 3, 4), labels = c("Under $30,000", "$30,000-$59,999", "$60,000-$99,999", "$100,000 or more"), ordered=TRUE))
+
+#converting EDUC_R (highest educational attainment) to ordered cat var
+artists_clean <- artists_clean %>% 
+  mutate(EDUC_R=factor(EDUC_R, levels = c(1, 2, 3, 4), labels = c("High school or less", "Some college / Associate degree", "Bachelor's degree", "Graduate / Professional degree"), ordered=TRUE))
+
+```
+
+## Creating searchable variable catalog
+
+```{r}
+#creating searchable variable catalog
+find_vars <- function(keyword) {artists_dictionary %>% 
+    filter(str_detect(description, regex(keyword, ignore_case=TRUE))) %>% 
+    select(variable, description)}
+```
+
+```{r}
+#count variables by question
+question_groups <- artists_dictionary %>% 
+  mutate(question = str_extract(variable, "^Q[0-9]+")) %>% 
+  count(question, sort=TRUE)
+
+print(question_groups, n= 20)
+```
+
+```{r}
+#adding question groups to dictionary
+artists_dictionary <- artists_dictionary %>% 
+  mutate(question = str_extract(variable, "^Q[0-9]+"))
+```
+
+```{r}
+#To use: for example, to see all Q2 vars:
+artists_dictionary %>% 
+  filter(question == "Q2") %>% 
+  select(variable, description)
+```
+
+## Creating smaller sub data sets
+
+```{r}
+#creating smaller data sets from artists_clean
+
+#starting with Q2:
+artists_q2 <- artists_clean %>% 
+  select(ID, matches("^Q2([^0-9]|$)"))
+
+#checking
+dim(artists_q2)
+```
+
+```{r}
+#creating smaller data sets for Q1, Q3 and Q58
+
+#function to extract question group
+get_question <- function(q){artists_clean %>% 
+    select(ID, all_of(artists_dictionary %>% 
+                        filter(question == q) %>% 
+                        pull(variable)))}
+
+```
+
+```{r}
+#creating sub data sets
+artists_q1 <- get_question("Q1")
+artists_q3 <- get_question("Q3")
+artists_q58 <- get_question("Q58")
+
+#checking sizes
+sapply(list(artists_q1, artists_q3, artists_q58), dim)
+```
+
+```{r}
+#creating artists_core, smaller dataframe minus questions 1, 2, 3 and 58
+
+#excluding questions above
+artists_core <- artists_clean %>% 
+  select(-matches("Q(1|2|3|58)([^0-9]|$)"))
+
+#checking
+dim(artists_core)
+```
+
+```{r}
+#looking for other large variable questions
+artists_dictionary %>% 
+  filter(variable %in% names(artists_core)) %>% 
+  count(question, sort=TRUE)
+```
+
+```{r}
+#separating out question 68:
+artists_q68 <- get_question("Q68")
+
+#removing from artists_core
+artists_core <- artists_core %>% 
+  select(-matches("^Q68([^0-9]|$)"))
+```
+
+```{r}
+#creating condensed version of artists_q1, reducing to major art category columns with value as number of sub-categories participated in
+q1_small <- artists_q1 %>% 
+  #creating new columns and getting rid of all the others except ID
+  transmute(ID, 
+            performing_arts = rowSums(pick(Q1A_1:Q1A_6)),
+            visual_arts = rowSums(pick(Q1B_1:Q1B_8)),
+            literature = rowSums(pick(Q1C_1:Q1C_6)),
+            crafts = rowSums(pick(Q1D_1:Q1D_6)),
+            design = rowSums(pick(Q1E_1:Q1E_6)),
+            other_arts = rowSums(pick(Q1F_1:Q1F_5))
+            )
+
+glimpse(q1_small)
+```
+# Analysis: Is there an observable genders earning gap in the arts? If so, what form does it take?
+
+
+## Looking at raw counts by art discipline and gender
+
+```{r}
+#examining distribution of artist, counting participants by art field
+disc_counts <-  q1_small %>% 
+  pivot_longer(
+    cols=-ID,
+    names_to = "art_field",
+    values_to = "num_disciplines"
+  ) %>% 
+  filter(num_disciplines > 0) %>% 
+  count(art_field, sort=TRUE)
+
+disc_counts
+```
+
+```{r}
+#plotting distribution
+disc_counts %>% 
+  #sorting bars by count, highest to lowest
+  ggplot(aes(x = reorder(art_field, n), 
+             y = n, 
+             fill = art_field)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = n), hjust = -0.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Count in by Major Art Field",
+    x = NULL,
+    y = "Number of Respondents") +
+  
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+## Looking at counts by discipline, split by gender
+
+```{r}
+
+#examining distribution of participants in each art field by gender
+gen_by_art <- artists_core %>% 
+  select(ID, GENDER_R, WEIGHTS) %>% 
+  left_join(q1_small, by = "ID") %>% 
+  filter(GENDER_R %in% c(1, 2)) %>% 
+  mutate(gender = factor(
+    GENDER_R, levels = c(1, 2), labels = c("Men", "Women")
+  ))
+
+gen_by_art %>%
+  count(gender)
+
+#calculating distributions
+gen_art_plot <- gen_by_art %>% 
+  pivot_longer(cols = c(performing_arts, visual_arts, literature, crafts, design, other_arts), 
+               names_to = "art_field", 
+               values_to = "num_disciplines") %>% 
+  group_by(gender, art_field) %>% 
+  #returning proportion of respondents participating in each major art field
+  summarise(count = sum(num_disciplines > 0, na.rm=TRUE),
+            .groups = "drop")
+
+#creating plots
+gen_art_plot %>% 
+  #filtering by men
+  filter(gender == "Men") %>% 
+  #sorting bars by count, highest to lowest
+  ggplot(aes(x = reorder(art_field, count), 
+             y = count, 
+             fill = art_field)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = count),
+            hjust = -0.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Count by Major Art Field, Men",
+    x = NULL,
+    y = "Number of Respondents") +
+  
+  theme_minimal() +
+  theme(legend.position = "none")
+
+gen_art_plot %>% 
+  #filtering by women
+  filter(gender == "Women") %>% 
+  #sorting bars by count, highest to lowest
+  ggplot(aes(x = reorder(art_field, count), 
+             y = count, 
+             fill = art_field)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = count),
+            hjust = -0.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Count by Major Art Field, Women",
+    x = NULL,
+    y = "Number of Respondents") +
+  
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+Women are more represented in craft arts, men more in literature. 
+
+## Examining income distribution by art discipline, by gender
+
+Estimating weighted mean household incomes using
+
+- \$15k to represent the under \$30k bracket,
+
+- \$45k to represent the \$30-59k bracket,
+
+- \$80k to represent the \$60-99k bracket,
+
+- \$125k to represent the \$100k or more bracket
+```{r}
+
+#left joining artists_core with q1_small to include gender information
+income_by_art <- artists_core %>% 
+  select(ID, INCOME, WEIGHTS, GENDER_R) %>% 
+  left_join(q1_small, by = "ID") %>% 
+  filter(GENDER_R %in% c(1, 2)) %>% 
+  #converting gender to factor
+  mutate(gender = factor(GENDER_R, levels = c(1, 2), labels = c("Men", "Women")))
+
+
+income_plot_data <- income_by_art %>% 
+  #putting six art categories in a single column
+  pivot_longer(cols = -c(ID, INCOME, WEIGHTS, GENDER_R, gender),
+               names_to = "art_field",
+               values_to = "num_disciplines") %>% 
+  #filtering for respondents without missing income
+  filter(num_disciplines > 0, !is.na(INCOME)) %>% 
+  #counting respondents by gender, art field and income
+  count(gender, art_field, INCOME, name = "count") %>% 
+  #making sure combinations with 0 respondents are still represented
+  complete(gender, art_field, INCOME, fill = list(count=0)) %>% 
+  #standardizing within each gender and art field
+  group_by(gender, art_field) %>% 
+  mutate(percent=count/sum(count)*100) %>% 
+  ungroup()
+```
+
+```{r}
+#plotting men
+income_plot_data %>% 
+  filter(gender == "Men") %>% 
+  ggplot(aes(x=INCOME, y=percent, color=art_field, group=art_field)) +
+  geom_line(linewidth=1) +
+  geom_point(size = 2.5) +
+  coord_cartesian(ylim=c(15, 33)) +
+  scale_y_continuous(breaks = seq(15, 33, by =5)) +
+  labs(title="Household Income by Major Art Category, Men",
+       x = "Household Income", 
+       y = "Percent", 
+       color = "Art field") +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+  
+#plotting women
+income_plot_data %>% 
+  filter(gender == "Women") %>% 
+  ggplot(aes(x=INCOME, y=percent, color=art_field, group=art_field)) +
+  geom_line(linewidth=1) +
+  geom_point(size = 2.5) +
+  coord_cartesian(ylim=c(20, 30)) +
+  scale_y_continuous(breaks = seq(20, 30, by =5)) +
+  labs(title="Household Income by Major Art Category, Women",
+       x = "Household Income", 
+       y = "Percent", 
+       color = "Art field") +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+  
+  
+```
+## What about artists who teach?
+
+```{r}
+#looking at household income for artists who teach for income
+teaching_income <- artists_core %>% 
+  select(ID, INCOME, WEIGHTS, GENDER_R, Q8_2) %>% 
+  filter(GENDER_R %in% c(1, 2), 
+         Q8_2 %in% c(0, 1),
+         !is.na(INCOME),
+         !is.na(WEIGHTS),
+         WEIGHTS > 0) %>% 
+  mutate(gender = factor(GENDER_R, levels = c(1, 2), labels = c("Men", "Women")),
+         teaching = factor(Q8_2, levels = c(0, 1), labels = c("Does not Teach for Income", "Teaches for Income"))) %>% 
+           group_by(gender, teaching, INCOME) %>% 
+           summarise(count = n(), 
+                     weighted_count = sum(WEIGHTS),
+                     .groups = "drop") %>% 
+           complete(gender, teaching, INCOME, 
+                    fill = list(count = 0, weighted_count = 0)) %>% 
+           group_by(gender, teaching) %>% 
+           mutate(percent = weighted_count / sum(weighted_count) * 100) %>% 
+           ungroup()
+```
+```{r}
+#how many teach art?
+teaching_income %>% 
+  group_by(gender, teaching) %>% 
+  summarise(total=sum(count), .groups="drop")
+```
+19.74% of men teach for pay as compared to 26.75% for women. How does is teaching for pay associated with household income?
+
+```{r}
+#plotting
+teaching_income %>% ggplot(aes(x = INCOME, y = percent, color = teaching, group = teaching)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  facet_wrap(~ gender, nrow=1) +
+  labs(title = "Household Income for Artists Who Teach for Pay", 
+       subtitle = "Survey-weighted Income Distributions",
+       x = "Household Income",
+       y = "Percentage of Respondents",
+       color=NULL) +
+  scale_y_continuous(labels = scales::label_percent(scale=1)) +
+  theme_minimal() +
+  theme(legend.position = "bottom", 
+        axis.text.x = element_text(angle=30, hjust=1))
+
+```
+The curves for women are inverted when compared to men. A much higher percentage of all women have a household income of less than $30k as compared to men, and men's household income outpaces women's in the mid-range and high range as well. The trends are very different in men and women, however, with consistent increase visible in men through the income brackets and a cup-shaped dip in the mid-ranges for women. 
+
+## Examining artists' personal earnings from art and from other sources. 
+
+```{r}
+#creating df to examine income by job
+employment <- artists_core %>% 
+  select(
+    ID, WEIGHTS, VSTRAT, VPSU, GENDER_R, INCOME,
+    IND_ARTS1, IND_ARTS2, IND_ARTS3, 
+    Q22_CAT, Q32R1_CAT, Q32R2_CAT,
+    Q23R1, Q23R2,
+    Q14_R, Q24R1_R, Q8_2
+  )
+```
+
+```{r}
+#looking at distribution of occupations for each job
+employment %>% select(
+  starts_with("IND_ARTS")) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "job",
+    values_to = "occupation") %>% 
+  count(job, occupation)
+```
+
+```{r}
+#adding Q12 and Q13 to 'employment' df
+employment <- employment %>% 
+  left_join(artists_core %>% 
+              select(ID, Q12, Q13),
+            by = "ID")
+```
+
+```{r}
+#first job
+employment %>% count(Q12, Q13, IND_ARTS1)
+
+#second job
+employment %>% count(Q23R1, IND_ARTS2)
+
+#third job
+employment %>% count(Q23R2, IND_ARTS3)
+
+
+```
+
+```{r}
+#veryifying survey branching
+employment <- employment %>% 
+  mutate(has_job1 = case_when(
+    Q12 == 1 | Q13 == 1 ~ 1,
+    Q12 == 2 & Q13 == 2 ~ 0,
+    TRUE ~ NA_real_
+  ))
+
+employment %>% 
+  count(has_job1)
+```
+
+```{r}
+#how second job relates to main-job status
+employment %>% count(has_job1, Q23R1)
+
+#how third job question relates to second
+employment %>% count(Q23R1, Q23R2)
+
+#examine earning brackets for jobs
+employment %>% select(Q22_CAT, Q32R1_CAT, Q32R2_CAT) %>% 
+  pivot_longer(cols = everything(),
+               names_to = "job",
+               values_to = "earnings") %>% 
+  count(job, earnings)
+```
+
+```{r}
+#creating consistent employment indicators for jobs 2 and 3
+employment <- employment %>% 
+  mutate(has_job2 = case_when(
+    Q23R1 == 1 ~ 1,
+    Q23R1 == 2 | has_job1 == 0 ~ 0,
+    TRUE ~ NA_real_
+    ),
+    has_job3 = case_when(
+      Q23R2 == 1 ~ 1,
+      Q23R2 == 2 | has_job2 == 0 ~ 0,
+      TRUE ~ NA_real_
+    ))
+
+```
+```{r}
+employment %>% count(has_job1, Q22_CAT)
+
+employment %>% count(has_job2, Q32R1_CAT)
+
+employment %>% count(has_job3, Q32R2_CAT)
+```
+
+```{r}
+#function to estimate earnings
+estimate_earnings <- function(earnings_cat, has_job, top = 100000){
+  case_when(
+    has_job == 0 ~ 0,
+    has_job == 1 & earnings_cat == 1 ~ 1250,
+    has_job == 1 & earnings_cat == 2 ~ 11250,
+    has_job == 1 & earnings_cat == 3 ~ 35000,
+    has_job == 1 & earnings_cat == 4 ~ 62500,
+    has_job == 1 & earnings_cat == 5 ~ top,
+    TRUE ~ NA_real_
+  )
+}
+```
+```{r}
+#estimate earnings from each job
+employment <- employment %>% 
+  mutate(earnings1 = estimate_earnings(Q22_CAT, has_job1),
+         earnings2 = estimate_earnings(Q32R1_CAT, has_job2),
+         earnings3 = estimate_earnings(Q32R2_CAT, has_job3),
+         personal_earnings = earnings1 + earnings2 + earnings3)
+```
+
+```{r}
+#isolate earnings from arts occupations
+estimate_art_earnings <-function(earnings, has_job, occupation) {
+  case_when(
+    has_job == 0 ~ 0,
+    occupation == 2 ~ 0,
+    occupation == 1 ~ earnings,
+    TRUE ~ NA_real_
+  )
+}
+```
+
+```{r}
+#applying to all 3 jobs
+employment <- employment %>% 
+  mutate(art_earnings1 = estimate_art_earnings(
+    earnings1, has_job1, IND_ARTS1
+  ),
+  art_earnings2 = estimate_art_earnings(
+    earnings2, has_job2, IND_ARTS2
+  ),
+  art_earnings3 = estimate_art_earnings(
+    earnings3,  has_job3, IND_ARTS3
+  ),
+  art_earnings = art_earnings1 + art_earnings2 + art_earnings3,
+  nonart_earnings = personal_earnings - art_earnings,
+  art_income_share = if_else(
+    personal_earnings > 0,
+    art_earnings / personal_earnings,
+    NA_real_
+  ))
+```
+```{r}
+#inspecting new variables
+employment %>% select(
+  personal_earnings, art_earnings, nonart_earnings, art_income_share
+  ) %>% 
+  summary()
+```
+
+
+```{r}
+#checking usable observations
+employment %>% 
+  summarise(
+    across(
+      c(personal_earnings, art_earnings, nonart_earnings, art_income_share),
+      ~ sum(!is.na(.x))
+    )
+  )
+```
+
+Earnings appear to be skewed heavily toward high earnings, since the mean is so much higher than the median. 
+About 1/2 of respondents who earned income from art in some way earned ALL their income from art.
+
+
+```{r}
+#looking at earnings by gender
+earnings_by_gender <- employment %>% 
+  filter(GENDER_R %in% c(1, 2),
+         !is.na(WEIGHTS),
+         WEIGHTS > 0) %>% 
+  mutate(gender = factor(
+    GENDER_R, levels = c(1, 2), labels = c("Men", "Women")
+    )
+    ) %>% 
+  group_by(gender) %>% 
+  summarise(
+    n = n(),
+    across(
+      c(personal_earnings, art_earnings, nonart_earnings, art_income_share), 
+        ~ weighted.mean(.x, w=WEIGHTS, na.rm = TRUE)),
+                   .groups = "drop")
+            
+earnings_by_gender            
+```
+
+Large earnings discrepancies in art and non-art income, but similar proportions of earnings coming from art. 
+
+```{r}
+#quantifying the observed gender earnings gap
+earnings_gap <- earnings_by_gender %>% 
+  select(-n, -art_income_share) %>% 
+  pivot_longer(cols = -gender,
+               names_to = "earnings_type",
+               values_to = "earnings") %>% 
+  pivot_wider(names_from = gender,
+              values_from = earnings) %>% 
+  mutate(dollar_gap = Men - Women,
+         percent_gap = (Men - Women) / Men * 100 )
+
+earnings_gap
+```
+
+Hypotheses: 
+
+H_0 : mu_men - mu_women = 0 (no statistically significant difference between earnings of men and of women)
+
+H_1 : mu_men - mu_women != 0 (statistically significant difference between earnings of men and of women)
+
+We reject the null hypothesis as there is a: 
+
+* 31.25% observable gender earnings gap in total personal earnings in artists
+
+* 27.67% observable gender earnings gap in income from art related enterprises
+
+* 36.20% gap in earnings from non-art related sources
+
+Further exploration: 
+all respondents (household income): Is there an overall gender gap in household earnings among all respondents? 
+all respondents (personal/artistic earnings): Is there a gender gap in individual earnings? 
+artists with paid arts jobs (artistic, personal, non-artistic and household income): Among artists who earn money through art, is there an earnings gap?
+artists without paid arts jobs (personal and household income): Does the gender earnings gap exist even when artist don't earn money with their art? 
+
+
+Procedure:
+1. Calculate descriptive statistics
+2. Calculate CI, test hypotheses, etc.
+3. Create regression controlling for age, education, etc. 
+4. Decomposition: explore what characteristics are associated with the earnings gap
+
+```{r}
+#defining populations
+employment <- employment %>% 
+  ungroup() %>% 
+  mutate(
+    art_employment = case_when(
+      #at least one arts job
+      IND_ARTS1 == 1 | IND_ARTS2 == 1 | IND_ARTS3 == 1 ~ 1,
+      #every job is either non-art or nonexistent
+      (has_job1 == 0 | IND_ARTS1 == 2) &
+      (has_job2 == 0 | IND_ARTS2 == 2) &
+      (has_job3 == 0 | IND_ARTS3 == 2) ~ 0,
+      #not enough information
+      TRUE ~ NA_real_
+    ),
+    employment_group = case_when(
+      art_employment == 1 ~ "Arts Employment",
+      art_employment == 0 & has_job1 == 1 ~ "Non-arts Employment Only",
+      has_job1 == 0 ~ "No paid employment",
+      TRUE ~ NA_character_
+    )
+  )
+
+#inspect populations
+employment %>% 
+  count(employment_group, GENDER_R) %>% 
+  pivot_wider(
+    names_from = GENDER_R,
+    values_from = n,
+    names_prefix = "gender_",
+    values_fill = 0
+  )
+```
+```{r}
+#library needed for properly dealing with survey design
+library(srvyr)
+```
+```{r}
+#inspecting survey design variables for missing values
+employment %>% 
+  summarise(
+    across(
+      c(WEIGHTS, VSTRAT, VPSU),
+      ~ sum(is.na(.x))
+    ),
+    nonpositive_weights = sum(WEIGHTS <= 0, na.rm = TRUE),
+    num_strata = n_distinct(VSTRAT, na.rm = TRUE)
+  )
+```
+```{r}
+#create survey design, keeping original employment df and accounting for unequal survey weights, stratified sampling and clustered sampling
+employment_survey <- employment %>% 
+  filter(WEIGHTS > 0) %>% 
+  mutate(
+    gender = factor(
+      GENDER_R,
+      levels = c(1, 2),
+      labels = c("Men", "Women")
+    )
+  ) %>% 
+  as_survey_design(
+    ids = VPSU,
+    strata = VSTRAT,
+    weights = WEIGHTS,
+    nest = TRUE
+  )
+```
+
+## All respondents: personal and artistic earning gaps
+
+```{r}
+#calculate CI for personal + art earnings in all respondents, including those with 0 income
+employment_survey %>% 
+  filter(!is.na(gender)) %>% 
+  group_by(gender) %>% 
+  summarise(
+    personal = survey_mean(
+      personal_earnings,
+      na.rm = TRUE,
+      vartype = "ci"
+    ),
+    artistic = survey_mean(
+      art_earnings,
+      na.rm = TRUE,
+      vartype = "ci"
+    )
+  )
+```
+```{r}
+#testing statistical significance of personal earnings with survey t-test
+personal_test <- employment_survey %>% 
+  filter(!is.na(gender)) %>% 
+  survey::svyttest(
+    formula = personal_earnings ~ gender,
+    design = .
+  )
+
+personal_test
+```
+Statistically significant gender earnings gap in personal income. 
+
+```{r}
+#statistical significance of art earnings
+artistic_test <- employment_survey %>% 
+  filter(!is.na(gender)) %>% 
+  survey::svyttest(
+    formula = art_earnings ~ gender,
+    design = .
+  )
+
+artistic_test
+```
+Statistically significan gender earnings gap in exclusively art income
+```{r}
+#preparing results for visualizing
+earnings_gap_results <- bind_rows(
+  "Personal earnings" = broom::tidy(personal_test),
+  "Artistic earnings" = broom::tidy(artistic_test),
+  .id = "earnings_type"
+)
+
+earnings_gap_results
+```
+
+```{r}
+#plotting
+earnings_gap_results %>% 
+  ggplot(aes(
+    x = estimate,
+    y = reorder(earnings_type, -estimate),
+    color = earnings_type
+  )) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    color = "gray60"
+  ) +
+  geom_errorbar(
+    aes(xmin = conf.low, xmax = conf.high),
+    orientation = "y",
+    width = 0.15,
+    linewidth = 0.8
+  ) +
+  geom_point(size = 3.5) +
+  geom_text(
+    aes(label = scales::dollar(estimate, accuracy = 1)),
+    nudge_y = 0.2,
+    size = 3.5
+  ) +
+  scale_x_continuous(
+    labels = scales::label_dollar(),
+    breaks = seq(-20000, 0, by = 5000)
+  ) +
+  scale_color_manual(
+    values = c(
+      "Personal earnings" = "#9374B5",
+      "Artistic earnings" = "#BC829D"
+    )
+  ) +
+  coord_cartesian(xlim = c(-20000, 2000)) +
+  labs(
+    title = "Gender Earnings Gaps Among U.S. Artists",
+    subtitle = "Survey-weighted estimates with 95% confidence intervals",
+    x = "Annual earnings difference (women − men)",
+    y = NULL,
+    caption = "Source: 2024 National Survey of Artists"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+```
+
+## Limiting sample population to respondents with arts employment
+```{r}
+#creating survey subset
+arts_survey <- employment_survey %>% filter(employment_group == "Arts Employment",
+                                            !is.na(gender))
+```
+
+```{r}
+#calculating weighted means and confidence intervals
+arts_survey %>% 
+  group_by(gender) %>% 
+  summarise(
+    personal = survey_mean(
+      personal_earnings, 
+      na.rm = TRUE,
+      vartype = "ci"
+    ),
+    artistic = survey_mean(
+      art_earnings,
+      na.rm = TRUE,
+      vartype = "ci"
+    ),
+    non_artistic = survey_mean(
+      nonart_earnings,
+      na.rm = TRUE,
+      vartype = "ci"
+    )
+  )
+```
+
+```{r}
+#testing statistical significance iwht t-tests
+arts_tests <- c(
+  "Personal earnings" = "personal_earnings",
+  "Art earnings" = "art_earnings",
+  "Non-art earnings" = "nonart_earnings",
+  "Artistic earnings share" = "art_income_share"
+) %>% 
+  map(function(outcome){
+    survey::svyttest(
+      formula = reformulate("gender", response = outcome),
+      design = arts_survey
+    )
+  }) %>% 
+  map(broom::tidy) %>% 
+  #combine results into df
+  bind_rows(.id = "earnings_type")
+
+arts_tests
+```
+
+Earnings gap is statistically significant in respondents who earn money from art. Women definitely earn less from their art jobs/income sources. They also earn less from non-artistic employment. But about the same proportion, still. 
+
+## Those who don't earn income from art
+```{r}
+#creating sample population subset
+nonarts_survey <- employment_survey %>% 
+  filter(
+    employment_group == "Non-arts Employment Only",
+    !is.na(gender)
+  )
+
+#weighted means and ci
+nonarts_survey %>% 
+  group_by(gender) %>% 
+  summarise(
+    personal = survey_mean(
+      personal_earnings,
+      na.rm = TRUE,
+      vartype = "ci"
+    )
+  )
+
+#significance test
+nonarts_test <- nonarts_survey %>% 
+  survey::svyttest(
+    formula = personal_earnings ~ gender,
+    design = .
+  )
+
+nonarts_test
+```
+Is the relative percentage earnings gap between those with arts income and those without significant? 
+```{r}
+#standardizing gaps relative to men's earnings
+personal_gaps <- employment_survey %>% 
+  filter(
+    !is.na(gender),
+    employment_group %in% c(
+      "Arts Employment",
+      "Non-arts Employment Only"
+    )
+  ) %>% 
+  group_by(employment_group, gender) %>% 
+  summarise(
+    mean_earnings = survey_mean(
+      personal_earnings,
+      na.rm = TRUE,
+      vartype = NULL
+    ),
+    .groups = "drop"
+  ) %>% 
+  pivot_wider(
+    names_from = gender,
+    values_from = mean_earnings
+  ) %>% 
+  mutate(
+    dollar_gap = Men - Women,
+    percent_gap = (Men - Women) / Men * 100
+  )
+
+personal_gaps
+```
+Little difference between mean income for men with arts employment and without, but much bigger difference for women. Seem to earn more with arts employment. 
+About 11.5pp difference between relative earnings gaps!
+
+
+## Artists with exclusively arts income
+
+```{r}
+#identifying respondents
+arts_only_survey <- employment_survey %>% 
+  filter(employment_group == "Arts Employment",
+         !is.na(gender),
+         has_job1 == 0 | IND_ARTS1 == 1,
+         has_job2 == 0 | IND_ARTS2 == 1,
+         has_job3 == 0 | IND_ARTS3 == 1)
+
+#check sample size
+arts_only_survey %>% 
+  group_by(gender) %>% 
+  summarise(n = unweighted(n()))
+```
+
+```{r}
+#calculating weighted avgs and ci
+arts_only_means <- arts_only_survey %>% 
+  group_by(gender) %>% 
+  summarise(
+    artistic = survey_mean(
+      art_earnings,
+      na.rm = TRUE,
+      vartype = "ci"
+    )
+  )
+
+arts_only_means
+```
+```{r}
+#testing significance
+arts_only_test <- arts_only_survey %>% 
+  survey::svyttest(
+    formula = art_earnings ~ gender,
+    design = .
+  )
+
+arts_only_test
+```
+```{r}
+#combining results to plot
+library(dplyr)
+
+all_gap_results <- bind_rows(
+  broom::tidy(personal_test) %>% 
+    mutate(population = "All respondents",
+           earnings_type = "Personal earnings"),
+  broom::tidy(artistic_test) %>% 
+    mutate(population = "All respondents",
+           earnings_type = "Artistic earnings"),
+  arts_tests %>% 
+    filter(earnings_type != "Artistic earnings share") %>% 
+    mutate(population = "Any arts employment"),
+  
+  broom::tidy(nonarts_test) %>% 
+    mutate(population = "Non-arts employment only",
+           earnings_type = "Personal earnings"),
+  
+  broom::tidy(arts_only_test) %>% 
+    mutate(population = "Arts employment only",
+           earnings_type = "Artistic earnings")
+) %>% 
+  mutate(earnings_type = dplyr::recode(
+    earnings_type,
+    "Art earnings" = "Artistic earnings",
+    "Non-art earnings" = "Non-artistic earnings"
+  ),
+  population = factor(
+    population, levels = c("Arts employment only",
+                           "Non-arts employment only",
+                           "Any arts employment",
+                           "All respondents"
+  )),
+earnings_type = factor(
+  earnings_type, levels = c("Personal earnings",
+                            "Artistic earnings",
+                            "Non-artistic earnings")
+))
+```
+```{r}
+#plotting
+all_gap_results %>% 
+  ggplot(aes(
+    x = estimate,
+    y = population,
+    color = earnings_type
+  )) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    color = "gray60"
+  ) +
+  #adding ci errorbars
+  geom_errorbar(
+    aes(xmin = conf.low, xmax = conf.high),
+    orientation = "y",
+    width = 0.15,
+    linewidth = 0.8
+  ) +
+  geom_point(size = 3.5) +
+  geom_text(
+    aes(label = scales::dollar(estimate, accuracy = 1)),
+    nudge_y = 0.25,
+    size = 3.5
+  ) +
+  facet_grid(
+    earnings_type ~ .,
+    scales = "free_y",
+    space = "free_y"
+  ) +
+  scale_color_manual(
+    values = c(
+      "Personal earnings" = "#9374B5",
+      "Artistic earnings" = "#BC829D",
+      "Non-artistic earnings" = "#669B91"
+    )
+  ) +
+  scale_x_continuous(
+    labels = scales::label_dollar(),
+    breaks = seq(-30000, 0, by = 5000)
+  ) +
+  coord_cartesian(xlim = c(-30000, 2000)) +
+  labs(
+    title = "Gender Earnings Gaps Among U.S. Artists",
+    subtitle = "Survey-weighted estimates with 95% confidence intervals",
+    x = "Annual earnings difference (women − men)",
+    y = NULL,
+    caption = "Source: 2024 National Survey of Artists"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    strip.text.y.right = element_text(angle = 0, face = "bold"),
+    panel.spacing = unit(1.5, "lines")
+  )
+
+ggsave(
+  "~/Desktop/earnings_gap.pdf",
+  width = 7,
+  height = 4
+)
+```
+# Creating regression model to prepare for decomposition. 
+
+To answer question: How much can the gender earnings gap be explained by variation in observable artist characteristics?
+
+Restricted population to artists with any income from arts. 
+
+
+```{r}
+#converting discipline to binary to prepare for regression
+discipline_vars <- c("performing_arts",
+                     "visual_arts",
+                     "literature",
+                     "crafts",
+                     "design",
+                     "other_arts")
+
+q1_binary <- q1_small %>% 
+  mutate(across(
+    all_of(discipline_vars),
+    ~ as.integer(.x > 0)
+  )
+  )
+
+#left join q1_binary to employment to create arts_regression
+arts_regression <- employment %>% 
+  left_join(q1_binary, by = "ID") %>% 
+  mutate(gender = factor(
+    GENDER_R,
+    levels = c(1, 2),
+    labels = c("Men", "Women")
+  ))
+
+```
+
+```{r}
+#checking for missing values
+arts_regression %>% 
+  filter(employment_group == "Arts Employment",
+         !is.na(gender)) %>% 
+  summarise(across(
+    all_of(c("art_earnings", discipline_vars)),
+    ~ sum(is.na(.x))
+  ))
+```
+```{r}
+#setting up for regression to account for sampling structure, creating arts_reg_survey
+arts_reg_survey <- arts_regression %>% 
+  filter(WEIGHTS > 0) %>% 
+  as_survey_design(ids = VPSU,
+                   strata = VSTRAT,
+                   weights = WEIGHTS,
+                   nest = TRUE) %>% 
+  filter(employment_group == "Arts Employment",
+         !is.na(gender),
+         !is.na(art_earnings))
+```
+```{r}
+#baseline regression includes gender as indep. var
+model_0 <- survey::svyglm(art_earnings ~ gender,
+                          design = arts_reg_survey)
+
+broom::tidy(model_0, conf.int = TRUE)
+```
+
+```{r}
+#add artistic discipline var to regression
+model_1 <- survey::svyglm(
+  art_earnings ~ gender + 
+    performing_arts +
+    visual_arts +
+    literature +
+    crafts +
+    design + 
+    other_arts,
+  design = arts_reg_survey
+)
+
+broom::tidy(model_1, conf.int = TRUE)
+```
+Only crafts seems statistically significant at the .05% threshold. 
+
+```{r}
+#comparing gender coefficients
+bind_rows("Unadjusted" = broom::tidy(model_0, conf.int = TRUE),
+          "Discipline adjusted" = broom::tidy(model_1, conf.int = TRUE),
+          .id = "model"
+) %>% 
+  filter(term == "genderWomen") %>% 
+  select(model, estimate, std.error, p.value, conf.low, conf.high)
+```
+
+Adjusting for discipline acounted for 10.96% of the gap (a ~$1027 reduction in the gap!). The remaining gap is still statistically significant at ~0.009. 
+
+Using a design-adjusted Wald F-test rather than simple anova because of the complex survey data. Testing the null hypothesis that controlling for artistic discipline doesn't explain a statistically significant portion of the earnings gap. 
+
+```{r}
+anova(model_0, model_1, method = "Wald", test = "F")
+```
+
+Together, the discipline variables prove statistically significant at the 5% significance level, so we reject the null hypothesis. Alone, only "crafts" was statistically significant at the 5% level. 
+
+```{r}
+#checking discipline by gender, to see what gender dominates crafts (prior analysis indicates it's women)
+discipline_by_gender <- arts_reg_survey %>% 
+  group_by(gender) %>% 
+  summarise(across(
+    all_of(discipline_vars),
+    ~ survey_mean(.x, vartype = NULL)
+  ))
+
+discipline_by_gender
+```
+
+Women are represented in crafts 14.32pp more than men. (almost 3 times the nearest largest difference!) We should try adding an interaction variable.
+
+```{r}
+library(survey)
+model_1b <- update(model_1, . ~ . + gender:crafts)
+
+broom::tidy(model_1b, conf.int = TRUE)
+```
+```{r}
+#compare models
+anova(model_1, model_1b, method = "Wald", test = "F")
+```
+Adding an interaction variable does not improve the model in a statistically significant way. 
+
+## Model 2: demographic variables
+```{r}
+#adding demographic variables to df
+dem_vars <- c("AGE_CAT",
+              "RACETHNICITY", 
+              "MARITAL_R",
+              "EDUC_R",
+              "ARTS_DEGREE_UG",
+              "ARTS_DEGREE_PG",
+              "RAO_REGION",
+              "METRO")
+
+arts_regression <- arts_regression %>% 
+  left_join(artists_core %>% 
+              select(ID, all_of(dem_vars)),
+            by = "ID")
+
+```
+```{r}
+#encode demographic variables, changing to factor and encoding EDUC_R (highest education level attained)
+arts_regression <- arts_regression %>% 
+  mutate(age = factor(AGE_CAT),
+         race = factor(RACETHNICITY),
+         marital = factor(MARITAL_R),
+         education = factor(EDUC_R, ordered = FALSE),
+         region = factor(RAO_REGION),
+         metro = factor(METRO),
+         arts_degree_ug = case_when(is.na(EDUC_R) ~ NA_real_,
+                                    EDUC_R == "High school or less" ~ 0,
+                                    EDUC_R == "Graduate / Professional degree" &
+                                      is.na(ARTS_DEGREE_UG) ~ 0,
+                                    TRUE ~ ARTS_DEGREE_UG),
+         arts_degree_pg = case_when(is.na(EDUC_R) ~ NA_real_,
+                                    EDUC_R != "Graduate / Professional degree" ~ 0,
+                                    TRUE ~ ARTS_DEGREE_PG))
+```
+```{r}
+#establishing common regression sample
+dem_reg_vars <- c(
+  "age", "race", "marital",
+  "education", "arts_degree_ug", "arts_degree_pg",
+  "region", "metro"
+)
+
+arts_regression <- arts_regression %>% 
+  mutate(
+    #identifying observations with no missing values in the demographic variables selected
+    complete_dem = if_all(
+      all_of(dem_reg_vars),
+      ~ !is.na(.x)
+    )
+  )
+
+#filtering respondents with no missing gender or arts earnings (from 3 jobs)
+arts_regression %>% 
+  filter(
+    employment_group == "Arts Employment",
+    !is.na(gender),
+    !is.na(art_earnings),
+    WEIGHTS > 0
+  ) %>% 
+  count(complete_dem)
+```
+
+```{r}
+#rebuilding survey design (tells R how information was collected and how it should be interpreted so results represent the larger population)
+arts_reg_survey <- arts_regression %>% 
+  filter(WEIGHTS > 0) %>% 
+  #VPSU: primary sampling unit (what characteristics do respondents share and who do they represent)
+  as_survey_design(ids = VPSU, 
+                   #VSTRAT: how was population divided before sample was taken? 
+                   strata = VSTRAT,
+                   weights = WEIGHTS,
+                   #treating samples as nested within the strata
+                   nest = TRUE) %>% 
+  #restrict population for domain (subpopulation) analysis
+  filter(employment_group == "Arts Employment",
+         !is.na(gender),
+         !is.na(art_earnings),
+         complete_dem)
+
+#refitting models 0 and 1
+model_0 <- svyglm(art_earnings ~ gender, design = arts_reg_survey)
+
+model_1 <- svyglm(art_earnings ~ gender +
+                    performing_arts +
+                    visual_arts + 
+                    literature +
+                    crafts +
+                    design +
+                    other_arts,
+                  design = arts_reg_survey)
+```
+```{r}
+#fitting model 2 (adding demographics)
+model_2 <- update(model_1, . ~ . + 
+                    age +
+                    race +
+                    marital)
+
+broom::tidy(model_2, conf.int=TRUE)
+```
+
+```{r}
+#evaluating
+anova(model_1, model_2, method = "Wald", test = "F")
+
+#comparing 3 models
+bind_rows(broom::tidy(model_0, conf.int = TRUE),
+          broom::tidy(model_1, conf.int = TRUE),
+          broom::tidy(model_2, conf.int = TRUE),
+          .id = "model") %>% 
+  filter(term == "genderWomen")
+```
+Demographics block proves significant, but doesn't do much to explain earnings gap. Only accounts for ~$80.79 more of gap.
+
+## Model 3: education
+
+3 new categorical variables: 
+
+* education (highest level acheived)
+
+* arts_degree_ug (if respondent holds undergraduate arts degree)
+
+* arts_degree_pg (if respondent hold professional/graduate arts degree)
+
+```{r}
+#adding education variable
+model_3 <- update(model_2, . ~ . + education +
+                    arts_degree_ug +
+                    arts_degree_pg)
+
+broom::tidy(model_3, conf.int = TRUE)
+```
+
+```{r}
+#evaluating
+anova(model_2, model_3, method = "Wald", test = "F")
+```
+```{r}
+#comparing coefficients
+bind_rows("Model O" = broom::tidy(model_0, conf.int = TRUE),
+          "Model 1" = broom::tidy(model_1, conf.int = TRUE),
+          "Model 2" = broom::tidy(model_2, conf.int = TRUE),
+          "Model 3" = broom::tidy(model_3, conf.int = TRUE),
+          .id = "model") %>% 
+  filter(term == "genderWomen")
+```
+
+Education appears to widen rather than narrow the gender earnings gap, creating a suppressing effect. When controlling for education attainment, discipline, gender, age, race/ethnicity and marital status, an arts related UG degree is associated with $14,559 more annual arts earnings.
+
+The crafts coefficient has shrunk considerably while design has increased. 
+Marital status: both categories have negative coefficients. 
+Highest age category has a significant negative coefficient as well. 
+
+```{r}
+#examining education closer
+arts_reg_survey %>% 
+  group_by(gender) %>% 
+  summarise(
+    across(
+      c(arts_degree_ug, arts_degree_pg),
+      ~ survey_mean(.x, vartype = "ci")
+    )
+  )
+
+#distribution of educational attainment by gender
+arts_reg_survey %>% 
+  group_by(gender, education) %>% 
+  summarise(
+    proportion = survey_prop(vartype = "ci")
+  )
+```
+
+```{r}
+#trying another model 3 that uses educational attainment but not whether an arts degree is present
+model_3a <- update(
+  model_2,
+  . ~ . + education
+)
+
+bind_rows(
+  "Demographics" = broom::tidy(model_2),
+  "General education" = broom::tidy(model_3a),
+  "General + arts education" = broom::tidy(model_3),
+  .id = "model"
+) %>% 
+  filter(term == "genderWomen")
+```
+
+Both educational attainment and arts degrees alone each widen the gender earnings gap. 
+
+## Model 4: Geography
+
+Including categorical variables for region (of US) and metro (yes/no)
+
+```{r}
+#investigating geography
+model_4 <- update(model_3, . ~ . + region +
+                    metro)
+
+broom::tidy(model_4, conf.int = TRUE)
+
+#evaluate
+anova(model_3, model_4, method = "Wald", test = "F")
+
+#compare gender coefficient across models
+bind_rows(
+  "Model 0" = broom::tidy(model_0, conf.int = TRUE),
+  "Model 1" = broom::tidy(model_1, conf.int = TRUE),
+  "Model 2" = broom::tidy(model_2, conf.int = TRUE),
+  "Model 3" = broom::tidy(model_3, conf.int = TRUE),
+  "Model 4" = broom::tidy(model_4, conf.int = TRUE),
+  .id = "model"
+) %>% 
+  filter(term == "genderWomen")
+```
+Controlling for geography did not improve the model in a statistically significant way. 
+
+#Examining arts engagement
+
+Assembling sample popoulation: 
+
+1. Whether respondent engaged with any art as a professional (as opposed to student, hobbyist, etc.)
+
+```{r}
+#making smaller q2 df
+q2_small <- artists_q2 %>% 
+  transmute(
+    ID,
+    num_professional = rowSums(
+      pick(matches("_4$")),
+      na.rm = TRUE
+    ),
+    professional = as.integer(num_professional > 0)
+  )
+
+#examine distribution
+q2_small %>% count(num_professional)
+
+q2_small %>% count(professional)
+```
+Counting ways in which respondents interacted with the arts as 
+
+1. hobbyist
+
+2. student
+
+3. teacher
+
+4. professional
+
+5. former professional
+
+6. culture bearer
+
+
+Creating 3 binary variables to indicate if someone participated in those categories 
+
+1. professional
+
+2. art teacher
+
+3. former professional 
+
+```{r}
+#expanding q2_small
+q2_small <- artists_q2 %>% 
+  transmute(
+    ID,
+    num_hobbyist = rowSums(pick(matches("_1$")), na.rm = TRUE),
+    num_student = rowSums(pick(matches("_2$")), na.rm = TRUE),
+    num_teacher = rowSums(pick(matches("_3$")), na.rm = TRUE),
+    num_professional = rowSums(pick(matches("_4$")), na.rm = TRUE),
+    num_former_professional = rowSums(pick(matches("_5$")), na.rm = TRUE),
+    num_culture_bearer = rowSums(pick(matches("_6$")), na.rm = TRUE),
+
+    professional = as.integer(num_professional > 0),
+    art_teacher = as.integer(num_teacher > 0),
+    former_professional = as.integer(num_former_professional > 0)
+  )
+
+#examining professional status by employment group (how much overlap exists between identifying as a professional and arts earnings)
+employment %>% 
+  left_join(q2_small, by = "ID") %>% 
+  count(employment_group, professional) %>% 
+  group_by(employment_group) %>% 
+  mutate(percent = n / sum(n) * 100) %>% 
+  ungroup()
+```
+About 1/2 of people without arts related jobs still identify as a professional in an artistic discipline of some kind.
+
+```{r}
+#looking at relationships between predictors
+#calculating breadth (how many disciplines respondent engages in, regardless of capacity) from q1_small
+art_breadth <- q1_small %>% 
+  transmute(
+    ID,
+    total_disciplines = rowSums(
+      pick(all_of(discipline_vars))
+    )
+  )
+
+arts_regression <- arts_regression %>% 
+  left_join(q2_small, by = "ID") %>% 
+  left_join(art_breadth, by = "ID")
+```
+```{r}
+#checking for colinearity with corr. matrix (to see if these are measuring the same thing)
+prof_vars <- c(
+  "professional",
+  "num_professional",
+  "art_teacher",
+  "total_disciplines"
+)
+
+arts_regression %>% 
+  filter(
+    employment_group == "Arts Employment",
+    !is.na(gender),
+    !is.na(art_earnings),
+    complete_dem,
+    WEIGHTS > 0
+  ) %>% 
+  select(all_of(prof_vars)) %>% 
+  cor(use = "complete.obs") %>% 
+  round(3)
+```
+For the most part, the correlations are not overly strong. 
+
+```{r}
+#building model 5 (professional art characteristics)
+arts_reg_survey <- arts_regression %>% 
+  filter(WEIGHTS > 0) %>% 
+  as_survey_design(
+    ids = VPSU,
+    strata = VSTRAT,
+    weights = WEIGHTS,
+    nest = TRUE
+  ) %>% 
+  filter(
+    employment_group == "Arts Employment",
+    !is.na(gender),
+    !is.na(art_earnings),
+    complete_dem
+  )
+
+#fitting model
+model_5 <- update(
+  model_3,
+  . ~ . + professional + num_professional +
+    art_teacher + total_disciplines,
+  design = arts_reg_survey
+)
+
+broom::tidy(model_5, conf.int = TRUE)
+
+#evaluating, comparing with model 3
+anova(model_3, model_5, method = "Wald", test = "F")
+```
+Arts engagement doesn't prove to significantly narrow or widen the gender earnings gap.
+
+## Model 6: hours worked
+
+```{r}
+#looking at hours worked
+hours_vars <- c(
+  "Q21_CAT",
+  "Q31R1_CAT",
+  "Q31R2_CAT"
+)
+
+arts_regression <- arts_regression %>% 
+  left_join(
+    artists_core %>% 
+      select(ID, all_of(hours_vars)),
+    by = "ID"
+  )
+
+#function to estimate artistic working hours
+estimate_art_hours <- function(hours_cat, has_job, occupation,
+                               top = 45) {
+  case_when(
+    has_job == 0 ~ 0,
+    occupation == 2 ~ 0,
+    occupation == 1 & hours_cat == 1 ~ 10,
+    occupation == 1 & hours_cat == 2 ~ 29.5,
+    occupation == 1 & hours_cat == 3 ~ top,
+    TRUE ~ NA_real_
+  )
+}
+
+#calculating total artistic work hours
+arts_regression <- arts_regression %>% 
+  mutate(
+    art_hours1 = estimate_art_hours(
+      Q21_CAT, has_job1, IND_ARTS1
+    ),
+    art_hours2 = estimate_art_hours(
+      Q31R1_CAT, has_job2, IND_ARTS2
+    ),
+    art_hours3 = estimate_art_hours(
+      Q31R2_CAT, has_job3, IND_ARTS3
+    ),
+    art_hours = art_hours1 + art_hours2 + art_hours3
+  )
+
+#examine distribution
+arts_regression %>% 
+  filter(
+    employment_group == "Arts Employment",
+    !is.na(gender),
+    !is.na(art_earnings),
+    complete_dem,
+    WEIGHTS > 0
+  ) %>% 
+  summarise(
+    n = n(),
+    missing = sum(is.na(art_hours)),
+    min = min(art_hours, na.rm = TRUE),
+    median = median(art_hours, na.rm = TRUE),
+    mean = mean(art_hours, na.rm = TRUE),
+    max = max(art_hours, na.rm = TRUE)
+  )
+```
+Max seems pretty high and mean is way higher than median, but fitting regression anyway to see what happens.
+
+```{r}
+#refitting models 0-3 on new "Arts Employment" sample
+arts_reg_survey <- arts_regression %>% 
+  filter(WEIGHTS > 0) %>% 
+  as_survey_design(
+    ids = VPSU,
+    strata = VSTRAT,
+    weights = WEIGHTS,
+    nest = TRUE
+  ) %>% 
+  filter(
+    employment_group == "Arts Employment",
+    !is.na(gender),
+    !is.na(art_earnings),
+    complete_dem,
+    !is.na(art_hours)
+  )
+```
+```{r}
+#creating model
+model_6 <- update(model_3, . ~ . + art_hours)
+
+broom::tidy(model_6, conf.int = TRUE)
+
+#evaluate 
+anova(model_3, model_6, method = "Wald", test = "F")
+```
+```{r}
+#checking non-linearity adding quadratic term
+model_6a <- update(
+  model_6,
+  . ~ . + I(art_hours^2)
+)
+
+anova(model_6, model_6a, method = "Wald", test = "F")
+```
+
+```{r}
+#comparing gender coefficients across models
+bind_rows(
+  "Model 3" = broom::tidy(model_3, conf.int = TRUE),
+  "Model 6 (linear)" = broom::tidy(model_6, conf.int = TRUE),
+  "Model 6a (quadratic)" = broom::tidy(model_6a, conf.int = TRUE),
+  .id = "model"
+) %>% 
+  filter(term == "genderWomen")
+```
+
+Hours worked (non-linear) explains 24.94% of the gap and reduces the gap $2576 from model_3
+
+```{r}
+#hours worked by gender
+arts_reg_survey %>% 
+  group_by(gender) %>% 
+  summarise(
+    mean_hours = survey_mean(
+      art_hours,
+      vartype = "ci"
+    )
+  )
+```
+Gender hours worked means are not too different. 
+
+## Model 7: Self-employment 
+
+How does being self-employed help explained the earnings gap?
+```{r}
+#adding self-employment variables
+self_emp_vars <- c("Q16", "Q26R1", "Q26R2")
+
+arts_regression <- arts_regression %>% 
+  left_join(
+    artists_core %>% 
+      select(ID, all_of(self_emp_vars)),
+    by = "ID"
+  )
+```
+
+```{r}
+#constructing self-employment indicator, looking at each job
+estimate_self_emp <- function(self_emp, has_job, occupation) {
+  case_when(
+    has_job == 0 ~ 0,
+    occupation == 2 ~ 0,
+    occupation == 1 & self_emp == 1 ~ 0,
+    occupation == 1 & self_emp == 2 ~ 1,
+    TRUE ~ NA_real_
+  )
+}
+
+#apply to jobs
+arts_regression <- arts_regression %>% 
+  mutate(
+    self_emp1 = estimate_self_emp(Q16, has_job1, IND_ARTS1),
+    self_emp2 = estimate_self_emp(Q26R1, has_job2, IND_ARTS2),
+    self_emp3 = estimate_self_emp(Q26R2, has_job3, IND_ARTS3),
+    art_self_employed = case_when(
+      self_emp1 == 1 | self_emp2 == 1 | self_emp3 == 1 ~ 1,
+      self_emp1 == 0 & self_emp2 == 0 & self_emp3 == 0 ~ 0,
+      TRUE ~ NA_real_
+    )
+  )
+
+#examine distribution
+arts_regression %>% 
+  filter(
+    employment_group == "Arts Employment",
+    !is.na(gender),
+    !is.na(art_earnings),
+    complete_dem,
+    !is.na(art_hours),
+    WEIGHTS > 0
+  ) %>% 
+  count(gender, art_self_employed) %>% 
+  group_by(gender) %>% 
+  mutate(percent = n / sum(n) * 100) %>% 
+  ungroup()
+```
+
+Similar percentages of women and men are self employed. 
+
+```{r}
+#updating survey design to account for new population (those for whom there is self-employment info)
+arts_reg_survey <- arts_regression %>% 
+  filter(WEIGHTS > 0) %>% 
+  as_survey_design(
+    ids = VPSU,
+    strata = VSTRAT,
+    weights = WEIGHTS,
+    nest = TRUE
+  ) %>% 
+  filter(
+    employment_group == "Arts Employment",
+    !is.na(gender),
+    !is.na(art_earnings),
+    complete_dem,
+    !is.na(art_hours),
+    !is.na(art_self_employed)
+  )
+
+#updating model_6a
+model_6a <- update(model_6a, design = arts_reg_survey)
+
+#building model 7
+model_7 <- update(model_6a, . ~ . + art_self_employed)
+
+#evaluate
+anova(model_6a, model_7, method = "Wald", test = "F")
+
+#examine gender coefficient
+broom::tidy(model_7, conf.int = TRUE) %>% 
+  filter(term %in% c("genderWomen", "art_self_employed"))
+```
+Self-employed artists earn $5971.31 less than non (holding all other factors constant)
+
+```{r}
+#compare models
+bind_rows(
+  "Model 6a" = broom::tidy(model_6a, conf.int = TRUE),
+  "Model 7" = broom::tidy(model_7, conf.int = TRUE),
+  .id = "model"
+) %>% 
+  filter(term %in% c("genderWomen", "art_self_employed"))
+```
+
+Self-employment is associated with diminished earnings. It reduces the gender earnings gap a bit (by about $84)
+
+```{r}
+#testing self-employment/gender interaction
+model_7a <- update(
+  model_7,
+  . ~ . + gender:art_self_employed
+)
+
+anova(model_7, model_7a, method = "Wald", test = "F")
+```
+## Model 8: Teaching art for income
+```{r}
+#looking at teaching art for income
+arts_reg_survey %>% 
+  group_by(gender, Q8_2) %>% 
+  summarise(
+    n = unweighted(n()),
+    proportion = survey_prop(vartype = "ci")
+  )
+```
+
+Women participate in art teaching about 33% more than men!
+
+```{r}
+#testing difference in proportions
+svyttest(
+  Q8_2 ~ gender,
+  design = arts_reg_survey
+)
+```
+The difference in means proves statistically significant. 
+
+```{r}
+#building model 8 (adding teaching art)
+model_8 <- update(
+  model_7,
+  . ~ . + Q8_2
+)
+
+anova(model_7, model_8, method = "Wald", test = "F")
+
+bind_rows(
+  "Model 7" = broom::tidy(model_7, conf.int = TRUE),
+  "Model 8" = broom::tidy(model_8, conf.int = TRUE),
+  .id = "model"
+) %>% 
+  filter(term %in% c("genderWomen", "Q8_2"))
+```
+```{r}
+#testing gender interaction w teaching
+model_8a <- update(
+  model_8,
+  . ~ . + gender:Q8_2
+)
+
+anova(model_8, model_8a, method = "Wald", test = "F")
+
+anova(model_7, model_8a, method = "Wald", test = "F")
+```
+Interaction variables also prove statistically insignificant. 
+
+## Model 9: number of arts related jobs
+
+```{r}
+#checking number of arts related jobs (across all 3)
+count_art_job <- function(has_job, occupation) {
+  case_when(
+    has_job == 0 ~ 0,
+    occupation == 1 ~ 1,
+    occupation == 2 ~ 0,
+    TRUE ~ NA_real_
+  )
+}
+
+arts_regression <- arts_regression %>% 
+  mutate(
+    num_art_jobs = 
+      count_art_job(has_job1, IND_ARTS1) +
+      count_art_job(has_job2, IND_ARTS2) +
+      count_art_job(has_job3, IND_ARTS3)
+  )
+
+#examine distribution
+arts_regression %>% 
+  filter(
+    employment_group == "Arts Employment",
+    !is.na(gender),
+    !is.na(art_earnings),
+    complete_dem,
+    !is.na(art_hours),
+    !is.na(art_self_employed),
+    WEIGHTS > 0
+  ) %>% 
+  count(gender, num_art_jobs) %>% 
+  group_by(gender) %>% 
+  mutate(percent = n / sum(n) * 100) %>% 
+  ungroup()
+```
+Numbers are relatively similar. 
+
+```{r}
+#reconstructing the survey design w new sample population
+arts_reg_survey <- arts_regression %>% 
+  filter(WEIGHTS > 0) %>% 
+  mutate(num_art_jobs = factor(num_art_jobs)) %>% 
+  as_survey_design(
+    ids = VPSU,
+    strata = VSTRAT,
+    weights = WEIGHTS,
+    nest = TRUE
+  ) %>% 
+  filter(
+    employment_group == "Arts Employment",
+    !is.na(gender),
+    !is.na(art_earnings),
+    complete_dem,
+    !is.na(art_hours),
+    !is.na(art_self_employed),
+    !is.na(num_art_jobs)
+  )
+
+#build model 9 (adding number of arts jobs)
+model_7 <- update(model_7, design = arts_reg_survey)
+
+model_9 <- update(
+  model_7,
+  . ~ . + num_art_jobs
+)
+
+anova(model_7, model_9, method = "Wald", test = "F")
+
+bind_rows(
+  "Model 7" = broom::tidy(model_7, conf.int = TRUE),
+  "Model 9" = broom::tidy(model_9, conf.int = TRUE),
+  .id = "model"
+) %>% 
+  filter(str_detect(term, "genderWomen|num_art_jobs"))
+```
+
+2 jobs is associated with increased earnings, 3 is associated with less, but not statistically significant.
+
+## Examining multicolinearity and cleaning up the model
+
+```{r}
+#centering hours worked to reduce high correlation between art_hours and art_hours^2
+
+#calculate survey-weighted mean of art hours
+mean_art_hours <- arts_reg_survey %>% 
+  summarise(mean_hours = survey_mean(art_hours, vartype = NULL)) %>% 
+  pull(mean_hours)
+#subtract mean from art working hours
+arts_reg_survey <- arts_reg_survey %>% 
+  mutate(
+    art_hours_c = art_hours - mean_art_hours
+  )
+
+#refit model
+model_9_centered <- update(
+  model_9,
+  . ~ . - art_hours - I(art_hours^2) +
+    art_hours_c + I(art_hours_c^2),
+  design = arts_reg_survey
+)
+
+#verifying predictors stayed the same
+all.equal(
+  fitted(model_9),
+  fitted(model_9_centered)
+)
+```
+```{r}
+#calculating variance inflation factors
+library(car)
+
+#comparing vifs (variance inflation factor, measures colinearity - higher VIFs, more regression coefficients is inflated (by multi-colinearity))
+vif(model_9)
+vif(model_9_centered)
+```
+That's better!
+
+```{r}
+#finalizing regression model
+model_final <- model_9_centered
+final_results <- broom::tidy(model_final, conf.int = TRUE)
+
+final_results
+```
+
+## Sensitivity Analysis
+
+```{r}
+#auditioning different interpretations of earnings bracket: conservative (lower end), baseline, and higher end
+
+#function to fit alternative models
+earnings_sensitivity <- function(top_value) {
+  sensitivity_design <- arts_reg_survey %>% 
+    mutate(
+      earnings1_alt = estimate_earnings(
+        Q22_CAT, has_job1, top = top_value
+      ),
+      earnings2_alt = estimate_earnings(
+        Q32R1_CAT, has_job2, top = top_value
+      ),
+      earnings3_alt = estimate_earnings(
+        Q32R2_CAT, has_job3, top = top_value
+      ),
+      art_earnings_alt =
+        estimate_art_earnings(
+          earnings1_alt, has_job1, IND_ARTS1
+        ) +
+        estimate_art_earnings(
+          earnings2_alt, has_job2, IND_ARTS2
+        ) +
+        estimate_art_earnings(
+          earnings3_alt, has_job3, IND_ARTS3
+        )
+    )
+  sensitivity_model <- update(
+    model_final,
+    art_earnings_alt ~ .,
+    design = sensitivity_design
+  )
+
+  broom::tidy(sensitivity_model, conf.int = TRUE) %>% 
+    filter(term == "genderWomen") %>% 
+    mutate(top_value = top_value)
+}
+
+#audition earnings bracket interpretations
+earnings_sensitivity_results <- map_dfr(
+  c(87500, 100000, 125000),
+  earnings_sensitivity
+) %>% 
+  select(
+    top_value,
+    estimate,
+    std.error,
+    p.value,
+    conf.low,
+    conf.high
+  )
+
+earnings_sensitivity_results
+```
+
+Findings prove robust across interpretations, with resulting earnings gaps of between $6966 and $9168
+
+```{r}
+#creating function to test sensitivity to the way we coded working hours
+hours_sensitivity <- function(top_value) {
+  sensitivity_design <- arts_reg_survey %>% 
+    mutate(
+      art_hours_alt =
+        estimate_art_hours(
+          Q21_CAT, has_job1, IND_ARTS1, top = top_value
+        ) +
+        estimate_art_hours(
+          Q31R1_CAT, has_job2, IND_ARTS2, top = top_value
+        ) +
+        estimate_art_hours(
+          Q31R2_CAT, has_job3, IND_ARTS3, top = top_value
+        )
+    )
+  #calculating new weighted mean
+  mean_hours_alt <- sensitivity_design %>% 
+    summarise(
+      mean_hours = survey_mean(
+        art_hours_alt, vartype = NULL
+      )
+    ) %>% 
+    pull(mean_hours)
+  #centering alternative hours variable
+  sensitivity_design <- sensitivity_design %>% 
+    mutate(
+      art_hours_c = art_hours_alt - mean_hours_alt
+    )
+  #refitting model
+  sensitivity_model <- update(
+    model_final,
+    design = sensitivity_design
+  )
+  broom::tidy(sensitivity_model, conf.int = TRUE) %>% 
+    filter(term == "genderWomen") %>% 
+    mutate(top_value = top_value)
+}
+
+#run function
+hours_sensitivity_results <- map_dfr(
+  c(40, 45, 50),
+  hours_sensitivity
+) %>% 
+  select(
+    top_value,
+    estimate,
+    std.error,
+    p.value,
+    conf.low,
+    conf.high
+  )
+
+hours_sensitivity_results
+```
+
+The interpretation of the hours variable proves robust as well, with adjusted earnings gaps of between $7862 and $7585, remaining significant.
+
+```{r}
+#looking at extreme high hours worked, and effect on model
+extreme_hours_sensitivity <- function(max_hours) {
+
+  sensitivity_design <- arts_reg_survey %>% 
+    filter(art_hours <= max_hours)
+
+  sensitivity_model <- update(
+    model_final,
+    design = sensitivity_design
+  )
+
+  broom::tidy(sensitivity_model, conf.int = TRUE) %>% 
+    filter(term == "genderWomen") %>% 
+    mutate(
+      max_hours = max_hours,
+      n = nobs(sensitivity_model)
+    )
+}
+
+#audition
+extreme_hours_results <- map_dfr(
+  c(60, 80, 100, Inf),
+  extreme_hours_sensitivity
+) %>% 
+  select(
+    max_hours,
+    n,
+    estimate,
+    std.error,
+    p.value,
+    conf.low,
+    conf.high
+  )
+
+extreme_hours_results
+```
+Gender gap remains statistically significant, even when removing almost 11% of sample
+
+```{r}
+#checking sensitivity of quadratic term
+quadratic_sensitivity <- map_dfr(
+  c(60, 80, 100, Inf),
+  function(max_hours) {
+
+    sensitivity_design <- arts_reg_survey %>% 
+      filter(art_hours <= max_hours)
+
+    sensitivity_model <- update(
+      model_final,
+      design = sensitivity_design
+    )
+
+    broom::tidy(sensitivity_model, conf.int = TRUE) %>% 
+      filter(term == "I(art_hours_c^2)") %>% 
+      mutate(max_hours = max_hours)
+  }
+)
+
+quadratic_sensitivity
+```
+Evidence of diminishing returns as hours rise is not as robust, despite being useful to the model. 
+
+```{r}
+#looking at the way we interpreted undergraduate arts education
+
+#seeing how many respondents are affected
+arts_reg_survey %>% 
+  filter(
+    EDUC_R == "Graduate / Professional degree",
+    is.na(ARTS_DEGREE_UG)
+  ) %>% 
+  group_by(gender) %>% 
+  summarise(
+    n = unweighted(n()),
+    weighted_n = survey_total(vartype = NULL)
+  )
+
+#restricting survey design
+education_sensitivity_design <- arts_reg_survey %>% 
+  filter(
+    !(EDUC_R == "Graduate / Professional degree" &
+        is.na(ARTS_DEGREE_UG))
+  )
+
+#refitting model
+model_education_sensitivity <- update(
+  model_final,
+  design = education_sensitivity_design
+)
+
+#comparing coefficients
+education_sensitivity_results <- bind_rows(
+  "Baseline" = broom::tidy(
+    model_final, conf.int = TRUE
+  ),
+  "Exclude ambiguous UG degrees" = broom::tidy(
+    model_education_sensitivity, conf.int = TRUE
+  ),
+  .id = "scenario"
+) %>% 
+  filter(
+    term %in% c(
+      "genderWomen",
+      "arts_degree_ug",
+      "arts_degree_pg"
+    )
+  )
+
+education_sensitivity_results
+```
+
+Gender earnings gap remains robust even when getting rid of 99 observations where the information about undergraduate degree was not clear.
+
+```{r}
+#combining sensitivity results
+sensitivity_plot_data <- bind_rows(
+
+  #baseline
+  broom::tidy(model_final, conf.int = TRUE) %>% 
+    filter(term == "genderWomen") %>% 
+    mutate(
+      scenario = "Baseline model",
+      category = "Baseline"
+    ),
+
+  #earnings assumptions
+  earnings_sensitivity_results %>% 
+    filter(top_value != 100000) %>% 
+    mutate(
+      scenario = scales::dollar(top_value),
+      category = "Upper earnings bracket"
+    ),
+
+  #hours interpretation
+  hours_sensitivity_results %>% 
+    filter(top_value != 45) %>% 
+    mutate(
+      scenario = paste(top_value, "hours"),
+      category = "Upper hours bracket"
+    ),
+
+  #extreme hours exclusions
+  extreme_hours_results %>% 
+    filter(is.finite(max_hours)) %>% 
+    mutate(
+      scenario = paste0("Maximum ", max_hours, " hours"),
+      category = "Working hours restrictions"
+    ),
+
+  #education encoding
+  education_sensitivity_results %>% 
+    filter(
+      scenario != "Baseline",
+      term == "genderWomen"
+    ) %>% 
+    mutate(
+      scenario = "Exclude ambiguous undergrad degrees",
+      category = "Education encoding"
+    )
+
+) %>% 
+  transmute(
+    category,
+    scenario,
+    gap = -estimate,
+    lower = -conf.high,
+    upper = -conf.low,
+    p.value
+  ) %>% 
+  mutate(
+    category = factor(category, levels = unique(category)),
+    scenario = factor(scenario, levels = rev(unique(scenario)))
+  )
+```
+
+```{r}
+#creating forest plot
+baseline_gap <- sensitivity_plot_data %>% 
+  filter(category == "Baseline") %>% 
+  pull(gap)
+
+ggplot(
+  sensitivity_plot_data,
+  aes(x = gap, y = scenario, color = category == "Baseline")
+) +
+  #0 reference line
+  geom_vline(
+    xintercept = 0,
+    color = "gray60",
+    linewidth = 0.5
+  ) +
+  #baseline reference line
+  geom_vline(
+    xintercept = baseline_gap,
+    linetype = "dashed",
+    color = "#719D8D",
+    linewidth = 0.6,
+    alpha = 0.7
+  ) +
+  #adding confidence intervals
+  geom_errorbar(
+    aes(xmin = lower, xmax = upper),
+    orientation = "y",
+    width = 0.15,
+    linewidth = 0.8
+  ) +
+  #point estimates
+  geom_point(size = 3.2) +
+  #separating categories
+  facet_grid(
+    category ~ .,
+    scales = "free_y",
+    space = "free_y",
+    switch = "y"
+  ) +
+  scale_color_manual(
+    values = c(
+      "TRUE" = "#438C78",
+      "FALSE" = "#9684B5"
+    ),
+    guide = "none"
+  ) +
+  scale_x_continuous(
+    labels = scales::label_dollar(),
+    breaks = seq(0, 15000, 3000),
+    limits = c(0, 15000)
+  ) +
+  labs(
+    title = "Robustness of Gender Earnings Gap",
+    subtitle = "Sensitivity to Interpretations and Assumptions",
+    x = "Adjusted annual arts earnings gap",
+    y = NULL,
+    caption = paste(
+      "Bars represent 95% confidence intervals.\n",
+      "(+ values = lower estimated earnings for women.)"
+    )
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.spacing.y = grid::unit(1, "lines"),
+    strip.text.y.left = element_text(
+      angle = 0,
+      face = "bold",
+      size = 10
+    ),
+    strip.placement = "outside",
+    axis.text.y = element_text(size = 10),
+    plot.title = element_text(face = "bold", size = 16),
+    plot.subtitle = element_text(color = "gray40"),
+    plot.caption = element_text(
+      hjust = 0,
+      size = 9,
+      color = "gray40"
+    ),
+    plot.title.position = "plot"
+  )
+```
+# Oaxaca-Blinder decomposition
+
+Decomposing the gender earnings gap. 
+
+Total observed gender earnings gap: 
+
+$\bar{Y}_M - \bar{Y}_W$
+
+M = men, W = women
+
+Trying to decompose the gap in terms of an explained and unexplained portion. 
+Explained component: $(\bar{X}_M - \bar{X}_W)^T\hat{\beta*}$
+
+Unexplained component will include different earnings associations by variable, omitted variables, measurement and survey limitations, sample size limitations, discrimination, among many other factors
+
+Using the final model, (but removing the gender variable.) 
+
+Population includes respondents who have: 
+
+* positive survey weights
+
+* income from art
+
+* complete demographic, earnings, working hours, self-employment status, and number of art jobs information. 
+
+```{r}
+#reestablish gender earnings gap in art earnings (un-adjusted)
+decomp_means <- arts_reg_survey %>% 
+  group_by(gender) %>% 
+  summarise(mean_earnings = survey_mean(
+    art_earnings, vartype = "ci"
+  ),
+  n = unweighted(n()))
+
+decomp_means
+```
+
+```{r}
+decomp_gap <- survey::svyttest(art_earnings ~ gender,
+                               design = arts_reg_survey)
+
+decomp_gap
+```
+
+```{r}
+#fitting regression for men and women with separate coefficients for each gender model
+model_men <- update(model_final, . ~ . - gender,
+                    design = subset(arts_reg_survey, gender == "Men"))
+
+model_women <- update(model_final, . ~ . - gender,
+                      design = subset(arts_reg_survey, gender == "Women"))
+
+tidy(model_men)
+
+tidy(model_women)
+```
+
+Observed characteristics account for about 20.4% of the observed unadjusted earnings gap with the model. Which ones contribute to it, and which offset it? 
+
+```{r}
+#extracting the design matrix
+X <- model.matrix(model_final)
+
+head(X)
+```
+
+```{r}
+#extracting pooled regression coefficients
+beta <- coef(model_final)
+
+beta
+```
+
+```{r}
+#extracting survey weights and gender
+w <- weights(model_final, type = "prior")
+
+g <- model.frame(model_final)$gender
+
+#putting it together and verifying values line up
+c(
+  observations = nrow(X),
+  weights = length(w),
+  gender = length(g),
+  predictors = ncol(X),
+  coefficients = length(beta)
+)
+```
+
+```{r}
+#calculating weighted mean characteristics separately for men and women
+X_men <- apply(X[g == "Men", , drop = FALSE],
+               #apply function column by column
+               2, 
+               weighted.mean,
+               w = w[g == "Men"])
+
+X_women <- apply(X[g == "Women", , drop = FALSE],
+               2, 
+               weighted.mean,
+               w = w[g == "Women"])
+
+#calculating contribution of each predictor
+
+#multiply gender difference in charachteristic by regression coefficient
+decomp_detail <- tibble(term = colnames(X),
+                       mean_men = unname(X_men),
+                       mean_women = unname(X_women),
+                       coefficient = unname(beta[colnames(X)])) %>% 
+  filter(!term %in% c("(Intercept)", "genderWomen")) %>% 
+  mutate(difference = mean_men - mean_women,
+         contribution = difference * coefficient)
+
+decomp_detail
+```
+```{r}
+#checking everything lines up
+decomp_detail %>% summarise(
+  explained = sum(contribution),
+  unexplained = -beta["genderWomen"],
+  total_gap = explained + unexplained,
+  percent_explained = 100 * explained / total_gap
+)
+```
+
+```{r}
+#aggregating contributions by predictor block 
+decomp_blocks <- decomp_detail %>% 
+  mutate(block = case_when(
+    term %in% discipline_vars ~ "Artistic disciplines",
+    str_starts(term, "age") ~ "Age",
+    str_starts(term, "race") ~ "Race / ethnicity",
+      str_starts(term, "marital") ~ "Marital status",
+      str_starts(term, "education") ~ "General education",
+      str_starts(term, "arts_degree") ~ "Arts education",
+      str_detect(term, "art_hours") ~ "Working hours",
+      term == "art_self_employed" ~ "Self-employment",
+      str_starts(term, "num_art_jobs") ~ "Number of arts jobs",
+      TRUE ~ "Other"
+    )
+  ) %>% 
+  group_by(block) %>% 
+  summarise(
+    contribution = sum(contribution),
+    .groups = "drop"
+  ) %>% 
+  mutate(
+    percent_of_gap = 100 * contribution / 9678.819
+  ) %>% 
+  arrange(desc(contribution))
+
+decomp_blocks
+  
+```
+
+Number of arts jobs, arts education and age narrow the gap, while the other factors widen it
+
+```{r}
+#visualizing results
+ggplot(
+  decomp_blocks,
+  aes(
+    x = contribution,
+    y = reorder(block, contribution),
+    fill = contribution > 0
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_vline(
+    xintercept = 0,
+    color = "gray50",
+    linewidth = 0.5
+  ) +
+  geom_text(
+    aes(
+      label = scales::dollar(
+        contribution,
+        accuracy = 1
+      ),
+      hjust = if_else(contribution > 0, -0.15, 1.15)
+    ),
+    size = 3.5,
+    color = "gray35"
+  ) +
+
+  scale_fill_manual(
+    values = c(
+      "TRUE" = "#9684B5",
+      "FALSE" = "#719D8D"
+    ),
+    breaks = c("TRUE", "FALSE"),
+    labels = c("Widens gap", "Narrows gap"),
+    name = NULL
+  ) +
+  scale_x_continuous(
+    labels = scales::label_dollar(),
+    expand = expansion(mult = c(0.22, 0.22))
+  ) +
+  labs(
+    title = "What Explains the Gender Earnings Gap?",
+    subtitle = "Survey-weighted Oaxaca–Blinder decomposition",
+    x = "Contribution to annual artistic earnings gap",
+    y = NULL,
+    caption = paste(
+      "Positive contributions widen the observed gap;",
+      "negative contributions offset it.\n",
+      "Estimates are based on pooled regression coefficients."
+    )
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold"),
+    plot.subtitle = element_text(color = "gray40"),
+    plot.caption = element_text(
+      hjust = 0,
+      color = "gray40",
+      size = 9
+    )
+  )
+```
+Working hours contribute the most to the explained earnings gap. 
+
+Marital status is strongly associated as well, accounting for about 10% of the gap. 
+
+Artistic discipline accounts for about $717 of the observed gap, and $638 of it is just crafts!
+
+Age off-sets the gap by $1381, so differences in age distribution reduce the earnings advantage of male artists. 
+
+Education in general widens the gap by $332, but arts education narrows it by $130.
+
+(Positive decomposition contributes explain why observed gap is as big as it is, while negative ones explain why it isn't bigger.)
+
+```{r}
+#visualizing marital status contribution
+
+plot_decomp_detail <- function(data, plot_title) {
+  net <- sum(data$contribution)
+  ggplot(
+    data,
+    aes(
+      x = contribution,
+      y = reorder(label, contribution),
+      fill = contribution > 0
+    )
+  ) +
+    geom_col(width = 0.65) +
+    geom_vline(
+      xintercept = 0,
+      color = "gray50",
+      linewidth = 0.5
+    ) +
+    geom_text(
+      aes(
+        label = scales::dollar(contribution, accuracy = 1),
+        hjust = if_else(contribution > 0, -0.15, 1.15)
+      ),
+      size = 3.5,
+      color = "gray35"
+    ) +
+    scale_fill_manual(
+      values = c(
+        "TRUE" = "#9684B5",
+        "FALSE" = "#719D8D"
+      ),
+      breaks = c("TRUE", "FALSE"),
+      labels = c("Widens gap", "Offsets gap"),
+      name = NULL
+    ) +
+    scale_x_continuous(
+      labels = scales::label_dollar(),
+      expand = expansion(mult = c(0.25, 0.25))
+    ) +
+    labs(
+      title = plot_title,
+      subtitle = paste(
+        "Net contribution:",
+        scales::dollar(net, accuracy = 1)
+      ),
+      x = "Contribution to annual artistic earnings gap",
+      y = NULL
+    ) +
+    theme_minimal(base_size = 12) +
+    theme(
+      panel.grid.major.y = element_blank(),
+      panel.grid.minor = element_blank(),
+      legend.position = "bottom",
+      plot.title = element_text(face = "bold"),
+      plot.subtitle = element_text(color = "gray40")
+    )
+}
+
+marital_decomp <- decomp_detail %>% 
+  filter(str_starts(term, "marital")) %>% 
+  mutate(
+    label = dplyr::recode(
+      term,
+      "marital2" = "Divorced / Widowed",
+      "marital3" = "Never married"
+    )
+  )
+
+plot_marital <- plot_decomp_detail(
+  marital_decomp,
+  "Contribution of Marital Status"
+) +
+  labs(caption = "Reference category: Married")
+
+plot_marital
+```
+```{r}
+age_decomp <- decomp_detail %>% 
+  filter(str_starts(term, "age")) %>% 
+  mutate(
+    label = dplyr::recode(
+      term,
+      "age2" = "30–44",
+      "age3" = "45–59",
+      "age4" = "60+"
+    )
+  )
+
+plot_age <- plot_decomp_detail(
+  age_decomp,
+  "Contribution of Age"
+) +
+  scale_y_discrete(
+    limits = c("60+", "45–59", "30–44")
+  ) +
+  labs(caption = "Reference category: 18–29")
+
+plot_age
+```
+
+## Conclusions: 
+
+Women earn less than men when it comes to income received from an arts-related source, even when you control for many demographic and professional characteristics. 
+
+Unadjusted earnings gap of 25% 
+
+Participation in craft arts is a negative predictor, accounting for about 89% of the discipline contribution to the earnings gap in the model. (use visualization from earlier)
+
+Age hides a big part of the gender gap. Men are more than 2x as likely to be 60+ in the sample population, but that group still earned $10,211 less than artists 18-29 in the adjusted model. Overrepresentation of older men offsets a substantial portion of the observed gender gap. What if we took them out of the equation? 
+
+Being never married or divorced/widowed seems to be associated with a significant earnings disadvantage. Does marriage offer more stability for artists? Is it the same for men and women?
+
+```{r}
+#standardizing age by gender to try to control for large 60+ male population
+#creating standardized distributions for each gender
+standard_age <- arts_reg_survey %>% 
+  group_by(age) %>% 
+  summarise(proportion = survey_mean(vartype = NULL)) %>% as_tibble()
+
+standard_age
+
+#calculate mean earnings by gender and age
+age_gender_earnings <- arts_reg_survey %>% 
+  group_by(gender, age) %>% 
+  summarise(mean_earnings = survey_mean(art_earnings, vartype = "ci"),
+            n = unweighted(n())) %>% 
+  as_tibble()
+
+age_gender_earnings
+```
+
+
+```{r}
+#calculate standardized earnings, multiplying the proportion of artists in the age category by the mean earnings for each gender in that age category, 
+#to give age groups by gender equal weights
+standardized_earnings <- age_gender_earnings %>% 
+  left_join(standard_age, by = "age") %>% 
+  group_by(gender) %>% 
+  summarise(
+    standardized_mean = sum(
+      mean_earnings * proportion
+    ),
+    .groups = "drop"
+  )
+
+standardized_earnings
+```
+
+```{r}
+#comparing the gaps
+age_standardization_results <- decomp_means %>% 
+  as_tibble() %>% 
+  select(gender, mean_earnings) %>% 
+  left_join(standardized_earnings, by = "gender") %>% 
+  pivot_longer(
+    cols = c(mean_earnings, standardized_mean),
+    names_to = "scenario",
+    values_to = "earnings"
+  ) %>% 
+  pivot_wider(
+    names_from = gender,
+    values_from = earnings
+  ) %>% 
+  mutate(
+    gap = Men - Women,
+    percent_gap = 100 * gap / Men
+  )
+
+age_standardization_results
+```
+
+So differences in age composition ARE concealing part of the gap. With equal age distributions, men's earnings go up by $402 and women's decrease by $565. Earnings gap increases by about 10%
+
+```{r}
+#where is the earnings gap the largest? in what age group?
+age_specific_gaps <- age_gender_earnings %>% 
+  select(gender, age, mean_earnings) %>% 
+  pivot_wider(
+    names_from = gender,
+    values_from = mean_earnings
+  ) %>% 
+  mutate(
+    gap = Men - Women,
+    percent_gap = 100 * gap / Men,
+    age = factor(
+      age,
+      levels = c("1", "2", "3", "4"),
+      labels = c("18–29", "30–44", "45–59", "60+")
+    )
+  )
+
+age_specific_gaps
+```
+```{r}
+#visualizing
+age_gender_earnings %>% 
+  mutate(
+    age = factor(
+      age,
+      levels = c("1", "2", "3", "4"),
+      labels = c("18–29", "30–44", "45–59", "60+")
+    )
+  ) %>% 
+  ggplot(
+    aes(
+      x = age,
+      y = mean_earnings,
+      color = gender,
+      group = gender
+    )
+  ) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  geom_errorbar(
+    aes(
+      ymin = mean_earnings_low,
+      ymax = mean_earnings_upp
+    ),
+    width = 0.1,
+    alpha = 0.6
+  ) +
+  scale_color_manual(
+    values = c(
+      "Men" = "#719D8D",
+      "Women" = "#9684B5"
+    )
+  ) +
+  scale_y_continuous(
+    labels = scales::label_dollar()
+  ) +
+  labs(
+    title = "Artistic Earnings by Age and Gender",
+    subtitle = "Survey-weighted means with 95% confidence intervals",
+    x = "Age group",
+    y = "Mean annual artistic earnings",
+    color = NULL
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom")
+```
+
+```{r}
+#looking at marriage status and worries
+worry_vars <- paste0("Q75", LETTERS[1:6])
+
+arts_regression <- arts_regression %>% 
+  left_join(
+    artists_core %>% 
+      select(ID, all_of(worry_vars)),
+    by = "ID"
+  )
+
+#checking for missing values
+arts_regression %>% 
+  filter(ID %in% arts_reg_survey$variables$ID) %>% 
+  summarise(
+    across(
+      all_of(worry_vars),
+      ~ sum(is.na(.x) | !(.x %in% 1:4))
+    )
+  )
+```
+```{r}
+#rebuilding survey object with worry variables
+final_ids <- arts_reg_survey$variables$ID
+
+worry_survey <- arts_regression %>% 
+  filter(WEIGHTS > 0) %>% 
+  mutate(
+    marital_status = factor(
+      marital,
+      levels = c("1", "2", "3"),
+      labels = c(
+        "Married",
+        "Divorced / Widowed / Separated",
+        "Never married"
+      )
+    ),
+    across(
+      all_of(worry_vars),
+      ~ case_when(
+        .x %in% c(1, 2) ~ 0,
+        .x %in% c(3, 4) ~ 1,
+        TRUE ~ NA_real_
+      ),
+      .names = "{.col}_worried"
+    )
+  ) %>% 
+  as_survey_design(
+    ids = VPSU,
+    strata = VSTRAT,
+    weights = WEIGHTS,
+    nest = TRUE
+  ) %>% 
+  filter(ID %in% final_ids)
+```
+```{r}
+#calculating survey-weighted proportions and ci
+worry_summary <- map_dfr(worry_vars, function(v) {
+  worry_survey %>% 
+    group_by(marital_status) %>% 
+    summarise(
+      proportion = survey_mean(
+        .data[[paste0(v, "_worried")]],
+        na.rm = TRUE,
+        vartype = "ci"
+      )
+    ) %>% 
+    as_tibble() %>% 
+    mutate(worry = v)
+}) %>% 
+  mutate(
+    worry = dplyr::recode(
+      worry,
+      "Q75A" = "Having enough to eat",
+      "Q75B" = "Getting enough working hours",
+      "Q75C" = "Rent or mortgage",
+      "Q75D" = "Utility bills",
+      "Q75E" = "Debt payments",
+      "Q75F" = "Medical costs"
+    )
+  )
+```
+```{r}
+#visualizing
+ggplot(
+  worry_summary,
+  aes(
+    x = proportion,
+    y = worry,
+    fill = marital_status
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7
+  ) +
+  geom_errorbar(
+    aes(
+      xmin = proportion_low,
+      xmax = proportion_upp
+    ),
+    position = position_dodge(width = 0.8),
+    width = 0.15,
+    alpha = 0.6
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Married" = "#719D8D",
+      "Divorced / Widowed / Separated" = "#9684B5",
+      "Never married" = "#D9A58C"
+    )
+  ) +
+  scale_x_continuous(
+    labels = scales::label_percent()
+  ) +
+  labs(
+    title = "Financial Worries by Marital Status",
+    subtitle = "Percentage of artists who are somewhat or very worried",
+    x = "Percentage of artists",
+    y = NULL,
+    fill = NULL
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+```
+
+```{r}
+#looking at income by marital status
+marital_gender_earnings <- worry_survey %>% 
+  group_by(marital_status, gender) %>% 
+  summarise(
+    mean_earnings = survey_mean(
+      art_earnings,
+      na.rm = TRUE,
+      vartype = "ci"
+    ),
+    n = unweighted(n())
+  ) %>% 
+  as_tibble()
+
+marital_gender_earnings
+```
+
+```{r}
+#visualizing
+ggplot(
+  marital_gender_earnings,
+  aes(
+    x = marital_status,
+    y = mean_earnings,
+    color = gender
+  )
+) +
+  geom_point(
+    position = position_dodge(width = 0.4),
+    size = 3
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = mean_earnings_low,
+      ymax = mean_earnings_upp
+    ),
+    position = position_dodge(width = 0.4),
+    width = 0.15
+  ) +
+  scale_color_manual(
+    values = c(
+      "Men" = "#719D8D",
+      "Women" = "#9684B5"
+    )
+  ) +
+  scale_y_continuous(
+    labels = scales::label_dollar(),
+    limits = c(0, NA)
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Married" = "Married",
+      "Divorced / Widowed / Separated" =
+        "Divorced / Widowed /\nSeparated",
+      "Never married" = "Never married"
+    )
+  ) +
+  labs(
+    title = "Artistic Earnings by Marital Status and Gender",
+    subtitle = "Survey-weighted means with 95% confidence intervals",
+    x = NULL,
+    y = "Mean annual artistic earnings",
+    color = NULL
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+```
+Huge earnings gap for never married people! (36.9%!)
+And women who are married have an income about 70% higher than never-married women! (difference is just 21% for men)
+```{r}
+#quantifying gender gap in each marital status
+marital_gender_gaps <- marital_gender_earnings %>% 
+  select(marital_status, gender, mean_earnings) %>% 
+  pivot_wider(
+    names_from = gender,
+    values_from = mean_earnings
+  ) %>% 
+  mutate(
+    gap = Men - Women,
+    percent_gap = 100 * gap / Men
+  )
+
+marital_gender_gaps
+```
+
+```{r}
+#trying adding a gender*marital status interaction variable to model
+model_marital_interaction <- update(model_final, . ~ . + gender:marital)
+
+survey::regTermTest(model_marital_interaction,
+                    ~ gender:marital,
+                    method = "Wald")
+
+
+#examine coefficients
+broom::tidy(model_marital_interaction, conf.int = TRUE) %>% 
+  filter(str_detect(term, "gender|marital"))
+```
+```{r}
+#visualizing financial worries by marital status and gender
+worry_gender_summary <- map_dfr(worry_vars, function(v) {
+  worry_survey %>% 
+    group_by(gender, marital_status) %>% 
+    summarise(
+      proportion = survey_mean(
+        .data[[paste0(v, "_worried")]],
+        na.rm = TRUE,
+        vartype = "ci"
+      )
+    ) %>% 
+    as_tibble() %>% 
+    mutate(worry = v)
+}) %>% 
+  mutate(
+    worry = dplyr::recode(
+      worry,
+      "Q75A" = "Having enough to eat",
+      "Q75B" = "Getting enough working hours",
+      "Q75C" = "Rent or mortgage",
+      "Q75D" = "Utility bills",
+      "Q75E" = "Debt payments",
+      "Q75F" = "Medical costs"
+    )
+  )
+
+ggplot(
+  worry_gender_summary,
+  aes(
+    x = proportion,
+    y = worry,
+    fill = marital_status
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7
+  ) +
+  geom_errorbar(
+    aes(
+      xmin = proportion_low,
+      xmax = proportion_upp
+    ),
+    position = position_dodge(width = 0.8),
+    width = 0.15,
+    alpha = 0.6
+  ) +
+  facet_wrap(~ gender, nrow = 1) +
+  scale_fill_manual(
+    values = c(
+      "Married" = "#719D8D",
+      "Divorced / Widowed / Separated" = "#9684B5",
+      "Never married" = "#D9A58C"
+    )
+  ) +
+  scale_x_continuous(
+    labels = scales::label_percent()
+  ) +
+  labs(
+    title = "Financial Worries by Marital Status and Gender",
+    subtitle = "Percentage of artists who are somewhat or very worried",
+    x = "Percentage of artists",
+    y = NULL,
+    fill = NULL
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold")
+  )
+```
+```{r}
+#examining correlation between worries
+financial_worry_vars <- c(
+  "Q75A", "Q75C", "Q75D", "Q75E", "Q75F"
+)
+
+worry_cor <- worry_survey$variables %>% 
+  select(all_of(financial_worry_vars)) %>% 
+  mutate(
+    across(
+      everything(),
+      ~ if_else(.x %in% 1:4, as.numeric(.x), NA_real_)
+    )
+  ) %>% 
+  cor(
+    use = "pairwise.complete.obs",
+    method = "spearman"
+  )
+
+round(worry_cor, 2)
+```
+```{r}
+#looking at internal consistency using Cronbach's alpha, looking for internal consistency of ideally 0.9 (shows how closely a set of items relate as a group, how much they move together)
+library(psych)
+
+worry_items <- worry_survey$variables %>% 
+  select(all_of(financial_worry_vars)) %>% 
+  mutate(
+    across(
+      everything(),
+      ~ if_else(.x %in% 1:4, as.numeric(.x), NA_real_)
+    )
+  )
+
+worry_alpha <- psych::alpha(worry_items)
+
+worry_alpha$total
+```
+```{r}
+#got 0.9, creating financial worry index
+arts_regression <- arts_regression %>% 
+  mutate(
+    num_worry_responses = rowSums(
+      across(
+        all_of(financial_worry_vars),
+        ~ .x %in% 1:4
+      )
+    ),
+    financial_worry = rowMeans(
+      across(
+        all_of(financial_worry_vars),
+        ~ if_else(.x %in% 1:4, as.numeric(.x), NA_real_)
+      ),
+      na.rm = TRUE
+    ),
+    financial_worry = if_else(
+      num_worry_responses >= 4,
+      financial_worry,
+      NA_real_
+    )
+  )
+```
+
+```{r}
+#rebuilding survey, adding new index
+financial_survey <- arts_regression %>% 
+  filter(WEIGHTS > 0) %>% 
+  as_survey_design(
+    ids = VPSU,
+    strata = VSTRAT,
+    weights = WEIGHTS,
+    nest = TRUE
+  ) %>% 
+  filter(
+    ID %in% final_ids,
+    !is.na(financial_worry)
+  )
+
+#calculating weighted means
+financial_summary <- financial_survey %>% 
+  group_by(gender, marital) %>% 
+  summarise(
+    mean_worry = survey_mean(
+      financial_worry,
+      vartype = "ci"
+    ),
+    n = unweighted(n())
+  )
+
+financial_summary
+```
+
+```{r}
+#does financial insecurity differ by gender and marital status? 
+
+#unadjusted gender difference
+worry_model_1 <- survey::svyglm(
+  financial_worry ~ gender,
+  design = financial_survey
+)
+
+summary(worry_model_1)
+```
+```{r}
+#gender, marital status, age
+worry_model_2 <- update(
+  worry_model_1,
+  . ~ . + marital + age
+)
+
+summary(worry_model_2)
+```
+
+```{r}
+#gender, marital status interaction
+worry_model_3 <- update(
+  worry_model_2,
+  . ~ . + gender:marital
+)
+
+survey::regTermTest(
+  worry_model_3,
+  ~ gender:marital,
+  method = "Wald"
+)
+```
+```{r}
+#compare all models
+worry_model_results <- list(
+  "Unadjusted" = worry_model_1,
+  "Adjusted" = worry_model_2,
+  "Interaction" = worry_model_3
+) %>% 
+  map(~ broom::tidy(.x, conf.int = TRUE)) %>% 
+  bind_rows(.id = "model")
+
+worry_model_results %>% 
+  filter(str_detect(term, "gender|marital")) %>% 
+  print(n = Inf)
+```
+
+Controlling for age and marital status reduces gap in financial worries by 42%!
+
+```{r}
+#does financial insecurity account in a significant way to the gender earnings gap?
+#add financial worry index to survey design
+earnings_worry_survey <- arts_reg_survey %>% 
+  mutate(
+    financial_worry = arts_regression$financial_worry[
+      match(ID, arts_regression$ID)
+    ]
+  ) %>% 
+  filter(!is.na(financial_worry))
+
+#refit
+model_worry_baseline <- update(
+  model_final,
+  design = earnings_worry_survey
+)
+
+#add financial insecurity
+model_with_worry <- update(
+  model_worry_baseline,
+  . ~ . + financial_worry
+)
+
+#compare coefficients
+worry_earnings_results <- list(
+  "Baseline" = model_worry_baseline,
+  "With financial worry" = model_with_worry
+) %>% 
+  map(~ broom::tidy(.x, conf.int = TRUE)) %>% 
+  bind_rows(.id = "model") %>% 
+  filter(
+    term %in% c(
+      "genderWomen",
+      "marital2",
+      "marital3",
+      "financial_worry"
+    )
+  )
+
+worry_earnings_results
+
+```
+
+```{r}
+#testing significance
+anova(model_worry_baseline, model_with_worry, method = "Wald", test = "F")
+```
+
+Statistically significant. Something to explore further at a later time. 

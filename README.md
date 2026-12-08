@@ -6,3 +6,32 @@ Inter-university Consortium for Political and Social Research [distributor], 202
 https://doi.org/10.3886/ICPSR39447.v1
 
 Accessed through ICPSR, University of Michigan. URL: https://www.icpsr.umich.edu/web/NADAC/studies/39447/summary?tenant=icpsr&archive=nadac
+
+## Repository Structure
+
+```text
+NSoA_2024/
+├── analysis/
+|   └── output /
+|       └── artists_clean.rds (clean dataset)
+|       └── artists_core.rds (data subset)
+|       └── artists_dictionary.rds (searchable data dictionary)
+|       └── q1_small.rds (data subset, question 1)
+|   └── NoSA_cleaning.html (data cleaning process and exploratory analysis)
+|   └── NoSA_cleaning.qmd (dat cleaning process and exploratory analysis)
+|   └── artists_data_dictionary.csv (compiled data codebook)
+|   └── artists_survey.csv (complete dataset)
+|   └── artists_survey.zip (compressed complete dataset)
+|   └── gender_gap.qmd (gender gap analysis)  
+├── codebooks/
+|   └── data_dictionary.csv (raw compiled data dictionary)
+|   └── sub-cdbk-2.txt (partial data dictionary)
+|   └── sub-cdbk.txt (partial data dictionary) 
+├──data/
+│   ├── artists_survey.csv (complete dataset)
+│   ├── artists_survey.zip (compressed complete dataset)
+├──.gitignore
+├── Initial Project Proposal (Google doc with original project idea)
+├── README.md
+└── exploratory_analysis.qmd (exploratory analysis)
+```

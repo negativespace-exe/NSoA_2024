@@ -1,10 +1,12 @@
 ---
-title: "NoSA_cleaning"
+title: "Gender Gap Exploration"
 format: html
 editor: visual
 ---
 
-# Data Preparation and Cleaning
+
+
+## Initial Data Preparation and Cleaning (Gender Gap analysis to follow)
 
 ## This portion of the file performs the following actions:
 

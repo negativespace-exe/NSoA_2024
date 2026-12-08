@@ -7,7 +7,7 @@ editor: visual
 ```{r}
 library(tidyverse)
 
-df <- read_csv('analysis/artists_data_dictionary.csv')
+df <- read_csv('artists_data_dictionary.csv')
 
 head(df)
 
@@ -29,10 +29,10 @@ Are there any differences in household income between men and women? If there is
 library(tidyverse)
 
 # Load cleaned data
-artists_clean <- readRDS("analysis/output/artists_clean.rds")
-artists_core <- readRDS("analysis/output/artists_core.rds")
-q1_small <- readRDS("analysis/output/q1_small.rds")
-artists_dictionary <- readRDS("analysis/output/artists_dictionary.rds")
+artists_clean <- readRDS("output/artists_clean.rds")
+artists_core <- readRDS("output/artists_core.rds")
+q1_small <- readRDS("output/q1_small.rds")
+artists_dictionary <- readRDS("output/artists_dictionary.rds")
 ```
 
 ```{r}

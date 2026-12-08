@@ -12,26 +12,44 @@ Accessed through ICPSR, University of Michigan. URL: https://www.icpsr.umich.edu
 ```text
 NSoA_2024/
 ├── analysis/
-|   └── output /
-|       └── artists_clean.rds (clean dataset)
+|   └── NoSA_cleaning_files/
+|       └── figure-html/
+|       └── libs/
+|   └── exploratory_analysis_files/
+|       └── figure-html/
+|       └── libs/
+|   └── gender_gap_files/
+|       └── figure-html/
+|       └── libs/
+|   └── output/
+|       └── artists_clean.rds (data subset)
 |       └── artists_core.rds (data subset)
 |       └── artists_dictionary.rds (searchable data dictionary)
 |       └── q1_small.rds (data subset, question 1)
 |   └── NoSA_cleaning.html (data cleaning process and exploratory analysis)
-|   └── NoSA_cleaning.qmd (dat cleaning process and exploratory analysis)
+|   └── NoSA_cleaning.qmd (data cleaning process and exploratory analysis)
 |   └── artists_data_dictionary.csv (compiled data codebook)
 |   └── artists_survey.csv (complete dataset)
 |   └── artists_survey.zip (compressed complete dataset)
+|   └── exploratory_analysis.html (more exploratory analysis)
+|   └── exploratory_analysis.qmd (more exploratory analysis)
+|   └── gender_gap.html (gender gap analysis)  
 |   └── gender_gap.qmd (gender gap analysis)  
 ├── codebooks/
 |   └── data_dictionary.csv (raw compiled data dictionary)
 |   └── sub-cdbk-2.txt (partial data dictionary)
 |   └── sub-cdbk.txt (partial data dictionary) 
-├──data/
-│   ├── artists_survey.csv (complete dataset)
-│   ├── artists_survey.zip (compressed complete dataset)
 ├──.gitignore
 ├── Initial Project Proposal (Google doc with original project idea)
-├── README.md
-└── exploratory_analysis.qmd (exploratory analysis)
+└── README.md
 ```
+
+**Data:** 
+|   artists_survey.csv (complete dataset)
+|   artists_survey.zip (compressed complete dataset)
+
+**Analyses**
+|   NoSA_Cleaning
+|   exploratory_analysis
+|   gender_gap
+

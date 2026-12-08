@@ -2,23 +2,17 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.10.18">
+<meta name="generator" content="quarto-1.8.25">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
 <title>NoSA_cleaning</title>
 <style>
-/* Default styles provided by pandoc.
-** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
-*/
+code{white-space: pre-wrap;}
 span.smallcaps{font-variant: small-caps;}
-div.columns{display: flex; gap: 1.5em;}
-div.column{flex: auto;}
-@media screen {
-div.columns{gap: min(4vw, 1.5em);}
-div.column{overflow-x: auto;}
-}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
 div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
 ul.task-list{list-style: none;}
 ul.task-list li input[type="checkbox"] {
@@ -67,14 +61,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="NoSA_cleaning_files/libs/clipboard/clipboard.min.js"></script>
 <script src="NoSA_cleaning_files/libs/quarto-html/quarto.js" type="module"></script>
 <script src="NoSA_cleaning_files/libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="NoSA_cleaning_files/libs/quarto-html/axe/axe-check.js" type="module"></script>
 <script src="NoSA_cleaning_files/libs/quarto-html/popper.min.js"></script>
 <script src="NoSA_cleaning_files/libs/quarto-html/tippy.umd.min.js"></script>
 <script src="NoSA_cleaning_files/libs/quarto-html/anchor.min.js"></script>
 <link href="NoSA_cleaning_files/libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="NoSA_cleaning_files/libs/quarto-html/quarto-syntax-highlighting-64a204ab8560d761af7679ceaba22944.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<link href="NoSA_cleaning_files/libs/quarto-html/quarto-syntax-highlighting-7b89279ff1a6dce999919e0e67d4d9ec.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="NoSA_cleaning_files/libs/bootstrap/bootstrap.min.js"></script>
 <link href="NoSA_cleaning_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="NoSA_cleaning_files/libs/bootstrap/bootstrap-917079515d91bccb85b543faf8aa8bb6.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="NoSA_cleaning_files/libs/bootstrap/bootstrap-d6a003b94517c951b2d65075d42fb01b.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 
 
 </head>
@@ -104,8 +99,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<section id="data-preparation-and-cleaning" class="level1">
-<h1>Data Preparation and Cleaning</h1>
+<section id="initial-data-preparation-and-cleaning" class="level1">
+<h1>Initial Data Preparation and Cleaning</h1>
 <section id="this-portion-of-the-file-performs-the-following-actions" class="level2">
 <h2 class="anchored" data-anchor-id="this-portion-of-the-file-performs-the-following-actions">This portion of the file performs the following actions:</h2>
 <p><strong>Imports files:</strong></p>
@@ -740,6 +735,16 @@ $ other_arts      &lt;dbl&gt; 0, 0, 0, 0, 1, 2, 1, 0, 1, 0, 1, 0, 0, 2, 0, 0, 2,
 </figure>
 </div>
 </div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb45"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (<span class="sc">!</span><span class="fu">dir.exists</span>(<span class="st">"output"</span>)) {</span>
+<span id="cb45-2"><a href="#cb45-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">dir.create</span>(<span class="st">"output"</span>)</span>
+<span id="cb45-3"><a href="#cb45-3" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb45-4"><a href="#cb45-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb45-5"><a href="#cb45-5" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(artists_clean, <span class="st">"output/artists_clean.rds"</span>)</span>
+<span id="cb45-6"><a href="#cb45-6" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(artists_core, <span class="st">"output/artists_core.rds"</span>)</span>
+<span id="cb45-7"><a href="#cb45-7" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(q1_small, <span class="st">"output/q1_small.rds"</span>)</span>
+<span id="cb45-8"><a href="#cb45-8" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(artists_dictionary, <span class="st">"output/artists_dictionary.rds"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
 </section>
